@@ -1,0 +1,10 @@
+name: Hamsmp
+version: '${project.version}'
+main: dev.hamsads.hamsmp.Hamsmp
+api-version: '26.3'
+authors: [Hamsads]
+description: Shield stuns, charged spear lunges and dragon egg rules for Hamsmp.
+permissions:
+  hamsmp.admin:
+    description: Configure dragon egg effects by dimension.
+    default: op
