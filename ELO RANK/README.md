@@ -4,22 +4,24 @@ Hamsmp is a Minecraft Java Edition plugin by **Hamsads** for Paper **26.3**. It 
 
 ## Install
 
-1. Copy `dist/Hamsmp-1.0.0.jar` into the server’s `plugins` directory and start Paper.
+1. Stop Paper, replace the previous Hamsmp JAR in `plugins` with `dist/Hamsmp-1.1.0.jar`, and start the server.
 2. Run `/version` to see the plugin version and author.
 
    ```text
-   Hamsmp VERSION: 1.0.0
+   Hamsmp VERSION: 1.1.0
    Welcome to the official Hamsmp Plugin!
    Author(s): Hamsads
    ```
 
-3. Edit `plugins/Hamsmp/config.yml` to change spear capacities, recharge times, dimension effects or the egg’s void recovery location. Restart Paper after editing the file. The admin commands below apply immediately and save their changes. Use `/bukkit:version` for the server's own version.
+3. Edit `plugins/Hamsmp/config.yml` to change spear capacities, recharge times, dimension effects or the egg’s void recovery location. Restart Paper after editing the file. The admin commands below apply immediately and save their changes. Use `/version Hamsmp` for the plugin description and Discord invite, and `/bukkit:version` for the server's own version.
 
 ## Combat
 
 A shield blocks the disabling blow. A follow-up that strikes the player directly can deal damage and apply normal knockback, even in the same tick. The shield still goes on its usual cooldown.
 
-Each Lunge-enchanted spear carries its own charges. The action bar shows the current count, capacity and time until the next charge. A successful Lunge costs one charge at any enchantment level. At zero charges the player hears a villager refuse sound. Damage, hunger and durability otherwise follow the native spear mechanics.
+All Lunge-enchanted spears draw from one charge pool per player. The first enchanted spear a player holds starts full. Each successful Lunge spends one charge at any enchantment level, including an attribute-swapped Lunge. An empty charge pool plays the villager refusal sound when the player attempts to Lunge.
+
+The action bar is green at full capacity, orange when at least one charge is available below capacity, and red at zero. It shows the current count, capacity, and, while below capacity, the time until the next charge. The player hears a short ding each time a charge returns, even with no spear in hand.
 
 | Spear | Charges | Time per charge |
 | --- | ---: | ---: |
@@ -29,7 +31,11 @@ Each Lunge-enchanted spear carries its own charges. The action bar shows the cur
 | Diamond | 3 | 90 seconds |
 | Netherite | 3 | 60 seconds |
 
-Recovery runs one charge at a time while the spear is in an online player’s inventory. A netherite spear emptied at once returns to one, two and three charges after 60, 120 and 180 seconds of carried time. Moving it out of the active hand keeps the timer running. Dropping it, storing it or logging out pauses recovery. Giving it to another player transfers its remaining charges and progress.
+Recovery runs one charge at a time while the player is online. Each spent charge keeps the interval of the spear that spent it. A netherite spear emptied at once returns to one, two and three charges after 60, 120 and 180 seconds of online time. Storing or trading a spear leaves the cooldown with the player. Logging out or stopping the server pauses it.
+
+Switching to a spear with a smaller capacity caps the available balance at that spear’s maximum. Switching to a larger spear opens empty slots. For example, after spending the only wooden charge, switching to netherite shows `0/3`. The first charge returns when the original wooden timer finishes. Additional empty slots fill one by one at the netherite rate.
+
+On upgrade from 1.0.0, each player starts with a fresh shared pool. Old per-item timers are ignored because they record the spear's identity but have no player owner.
 
 ## Dragon egg
 
@@ -52,4 +58,4 @@ The egg can move between player inventory slots and can be dropped for another p
 
 ## Build from source
 
-Install JDK 25, open a terminal in `ELO RANK` and run `./mvnw clean package`. On Windows, run `mvnw.cmd clean package`. The plugin JAR is written to `target/Hamsmp-1.0.0.jar`.
+Install JDK 25, open a terminal in `ELO RANK` and run `./mvnw clean package`. On Windows, run `mvnw.cmd clean package`. The plugin JAR is written to `target/Hamsmp-1.1.0.jar`.

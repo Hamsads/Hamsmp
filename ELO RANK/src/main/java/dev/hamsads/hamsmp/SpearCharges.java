@@ -1,7 +1,17 @@
 package dev.hamsads.hamsmp;
 
 import io.papermc.paper.event.entity.EntityLungeEvent;
+import java.util.ArrayDeque;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -11,10 +21,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.entity.EntityPickupItemEvent;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryDragEvent;
-import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
@@ -22,20 +28,104 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-
 final class SpearCharges implements Listener {
     private record Rule(int capacity, int interval) {}
-    private record State(UUID id, int charges, int remaining) {}
+
+    private static final TextColor ORANGE = TextColor.color(0xFFA500);
+
+    // Each spent charge keeps the interval of the spear that spent it. Extra slots
+    // start filling when no spent charge is pending. Once started, a timer stays first.
+    private static final class Pool {
+        Rule rule;
+        int charges;
+        int extraSlotTicks;
+        int lastTick;
+        final ArrayDeque<Integer> spent = new ArrayDeque<>();
+
+        Pool(Rule rule, int charges, int now) {
+            this.rule = rule;
+            this.charges = charges;
+            lastTick = now;
+        }
+
+        void equip(Rule next) {
+            rule = next;
+            charges = Math.min(charges, next.capacity());
+            prepareExtraSlot();
+        }
+
+        private void prepareExtraSlot() {
+            if (charges >= rule.capacity()) {
+                extraSlotTicks = 0;
+            } else if (extraSlotTicks == 0 && spent.isEmpty()) {
+                extraSlotTicks = rule.interval();
+            }
+        }
+
+        int nextChargeTicks() {
+            if (extraSlotTicks > 0) return extraSlotTicks;
+            return spent.isEmpty() ? 0 : spent.getFirst();
+        }
+
+        int advance(int now) {
+            int elapsed = now - lastTick;
+            lastTick = now;
+            int restored = 0;
+            while (elapsed > 0 && nextChargeTicks() > 0) {
+                boolean payingDebt = extraSlotTicks == 0;
+                int left = payingDebt ? spent.removeFirst() : extraSlotTicks;
+                int used = Math.min(elapsed, left);
+                left -= used;
+                elapsed -= used;
+                if (payingDebt) {
+                    if (left > 0) spent.addFirst(left);
+                } else {
+                    extraSlotTicks = left;
+                }
+                if (left == 0) {
+                    if (charges < rule.capacity()) {
+                        charges++;
+                        restored++;
+                    }
+                    prepareExtraSlot();
+                }
+            }
+            return restored;
+        }
+
+        void spend() {
+            charges--;
+            spent.addLast(rule.interval());
+        }
+
+        int[] snapshot() {
+            int[] data = new int[4 + spent.size()];
+            data[0] = rule.capacity();
+            data[1] = rule.interval();
+            data[2] = charges;
+            data[3] = extraSlotTicks;
+            int index = 4;
+            for (int ticks : spent) data[index++] = ticks;
+            return data;
+        }
+
+        static Pool restore(int[] data, int now) {
+            if (data == null || data.length < 4 || data[0] < 1 || data[1] < 1
+                    || data[2] < 0 || data[2] > data[0] || data[3] < 0) return null;
+            Pool pool = new Pool(new Rule(data[0], data[1]), data[2], now);
+            pool.extraSlotTicks = data[3];
+            for (int index = 4; index < data.length; index++) {
+                if (data[index] < 1) return null;
+                pool.spent.addLast(data[index]);
+            }
+            pool.prepareExtraSlot();
+            return pool;
+        }
+    }
+
     private final Map<Material, Rule> rules = new EnumMap<>(Material.class);
-    private final Map<UUID, Map<UUID, Integer>> carriedSince = new HashMap<>();
-    private final Map<EntityLungeEvent, ItemStack> attempts = new IdentityHashMap<>();
+    private final Map<UUID, Pool> pools = new HashMap<>();
+    private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
     private final Set<UUID> displaying = new HashSet<>();
     private final JavaPlugin plugin;
     private final NamespacedKey stateKey;
@@ -43,7 +133,7 @@ final class SpearCharges implements Listener {
 
     SpearCharges(JavaPlugin plugin) {
         this.plugin = plugin;
-        stateKey = new NamespacedKey(plugin, "spear_recovery");
+        stateKey = new NamespacedKey(plugin, "player_spear_pool");
         configure(Material.WOODEN_SPEAR, "wooden", 1, 60);
         configure(Material.STONE_SPEAR, "stone", 1, 60);
         configure(Material.COPPER_SPEAR, "copper", 1, 60);
@@ -64,189 +154,128 @@ final class SpearCharges implements Listener {
     }
 
     void start() {
-        Bukkit.getOnlinePlayers().forEach(this::scan);
+        Bukkit.getOnlinePlayers().forEach(this::load);
         task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            int now = Bukkit.getCurrentTick();
             for (Player player : Bukkit.getOnlinePlayers()) {
-                scan(player);
-                display(player);
+                Rule held = heldRule(player);
+                Pool pool = update(player, held, now);
+                if (held != null) {
+                    display(player, pool);
+                } else if (displaying.remove(player.getUniqueId())) {
+                    player.sendActionBar(Component.empty());
+                }
             }
-        }, 1, 10);
+        }, 1, 5);
     }
 
     void stop() {
         if (task != null) task.cancel();
-        Bukkit.getOnlinePlayers().forEach(this::scan);
-        carriedSince.clear();
+        Bukkit.getOnlinePlayers().forEach(this::unload);
         attempts.clear();
-        displaying.clear();
+    }
+
+    private Rule ruleFor(ItemStack item) {
+        Rule rule = rules.get(item.getType());
+        return rule != null && item.containsEnchantment(Enchantment.LUNGE) ? rule : null;
+    }
+
+    private Rule heldRule(Player player) {
+        var inventory = player.getInventory();
+        Rule main = ruleFor(inventory.getItemInMainHand());
+        return main != null ? main : ruleFor(inventory.getItemInOffHand());
+    }
+
+    private void save(Player player, Pool pool) {
+        player.getPersistentDataContainer().set(stateKey, PersistentDataType.INTEGER_ARRAY, pool.snapshot());
+    }
+
+    private void load(Player player) {
+        var data = player.getPersistentDataContainer().get(stateKey, PersistentDataType.INTEGER_ARRAY);
+        Pool pool = Pool.restore(data, Bukkit.getCurrentTick());
+        if (pool != null) pools.put(player.getUniqueId(), pool);
+    }
+
+    private void unload(Player player) {
+        Pool pool = update(player, null, Bukkit.getCurrentTick());
+        if (pool != null) {
+            save(player, pool);
+        }
+        pools.remove(player.getUniqueId());
+        displaying.remove(player.getUniqueId());
+    }
+
+    private Pool update(Player player, Rule held, int now) {
+        UUID id = player.getUniqueId();
+        Pool pool = pools.get(id);
+        if (pool == null) {
+            if (held == null) return null;
+            pool = new Pool(held, held.capacity(), now);
+            pools.put(id, pool);
+            save(player, pool);
+            return pool;
+        }
+        boolean counting = pool.nextChargeTicks() > 0 && now != pool.lastTick;
+        int restored = pool.advance(now);
+        for (int i = 0; i < restored; i++) {
+            player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
+        }
+        boolean changedTier = held != null && !held.equals(pool.rule);
+        if (changedTier) pool.equip(held);
+        if (counting || changedTier) save(player, pool);
+        return pool;
+    }
+
+    private void display(Player player, Pool pool) {
+        boolean full = pool.charges == pool.rule.capacity();
+        TextColor color = full ? NamedTextColor.GREEN : pool.charges == 0 ? NamedTextColor.RED : ORANGE;
+        String message = "Lunge " + pool.charges + "/" + pool.rule.capacity();
+        if (!full) message += "  •  Next charge in " + Math.ceilDiv(pool.nextChargeTicks(), 20) + "s";
+        player.sendActionBar(Component.text(message, color));
+        displaying.add(player.getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void captureSource(EntityLungeEvent event) {
-        if (!(event.getEntity() instanceof Player player)) return;
-        // Paper applies the effect to getWeaponItem() synchronously after the jab,
-        // including when attack attributes came from a different hotbar item.
-        ItemStack weapon = player.getInventory().getItemInMainHand();
-        if (enchantedSpear(weapon)) attempts.put(event, weapon);
+        if (event.getEntity() instanceof Player player) {
+            Rule rule = ruleFor(player.getInventory().getItemInMainHand());
+            if (rule != null) attempts.put(event, rule);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void checkCharge(EntityLungeEvent event) {
-        ItemStack spear = attempts.get(event);
-        if (spear == null) return;
+        Rule rule = attempts.get(event);
+        if (rule == null) return;
         Player player = (Player) event.getEntity();
-        State state = settle(player, spear);
-        if (state != null && state.charges() == 0) {
+        Pool pool = update(player, rule, Bukkit.getCurrentTick());
+        if (pool.charges == 0) {
             event.setCancelled(true);
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
-            display(player);
+            display(player, pool);
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void spendCharge(EntityLungeEvent event) {
-        ItemStack spear = attempts.remove(event);
-        if (spear == null || event.isCancelled() || event.getLungePower() <= 0) return;
-        Rule rule = rules.get(spear.getType());
-        if (rule == null) return;
+        Rule rule = attempts.remove(event);
+        if (rule == null || event.isCancelled() || event.getLungePower() <= 0) return;
         Player player = (Player) event.getEntity();
-        State state = settle(player, spear);
-        if (state == null) state = new State(UUID.randomUUID(), rule.capacity(), rule.interval());
-        if (state.charges() == 0) return;
-        write(spear, new State(state.id(), state.charges() - 1, state.remaining()));
-        clocks(player).put(state.id(), Bukkit.getCurrentTick());
-        display(player);
-    }
-
-    private boolean enchantedSpear(ItemStack stack) {
-        return stack != null && rules.containsKey(stack.getType()) && stack.containsEnchantment(Enchantment.LUNGE);
-    }
-
-    private Map<UUID, Integer> clocks(Player player) {
-        return carriedSince.computeIfAbsent(player.getUniqueId(), unused -> new HashMap<>());
-    }
-
-    private State read(ItemStack stack) {
-        if (stack == null || !rules.containsKey(stack.getType())) return null;
-        long[] data = stack.getPersistentDataContainer().get(stateKey, PersistentDataType.LONG_ARRAY);
-        if (data == null || data.length != 4) return null;
-        Rule rule = rules.get(stack.getType());
-        int charges = (int) Math.clamp(data[2], 0, rule.capacity());
-        int remaining = (int) Math.clamp(data[3], 1, rule.interval());
-        return new State(new UUID(data[0], data[1]), charges, remaining);
-    }
-
-    private void write(ItemStack stack, State state) {
-        // Edit the live inventory stack in place so vanilla can still apply durability
-        // to the exact same stack after its Lunge event returns.
-        stack.editPersistentDataContainer(data -> {
-            if (state == null) {
-                data.remove(stateKey);
-            } else {
-                data.set(stateKey, PersistentDataType.LONG_ARRAY, new long[]{
-                        state.id().getMostSignificantBits(), state.id().getLeastSignificantBits(),
-                        state.charges(), state.remaining()
-                });
-            }
-        });
-    }
-
-    private State settle(Player player, ItemStack stack) {
-        State state = read(stack);
-        if (state == null) return null;
-        int now = Bukkit.getCurrentTick();
-        Map<UUID, Integer> clocks = clocks(player);
-        Integer previous = clocks.put(state.id(), now);
-        int elapsed = previous == null ? 0 : Math.max(0, now - previous);
-        Rule rule = rules.get(stack.getType());
-        int remaining = state.remaining() - elapsed;
-        long charges = state.charges();
-        if (remaining <= 0) {
-            charges += 1L + (-(long) remaining) / rule.interval();
-            remaining = rule.interval() - (int) ((-(long) remaining) % rule.interval());
+        Pool pool = update(player, rule, Bukkit.getCurrentTick());
+        if (pool.charges > 0) {
+            pool.spend();
+            save(player, pool);
+            display(player, pool);
         }
-        if (charges >= rule.capacity()) {
-            clocks.remove(state.id());
-            write(stack, null);
-            return null;
-        }
-        if (elapsed == 0) return state;
-        State advanced = new State(state.id(), (int) charges, remaining);
-        write(stack, advanced);
-        return advanced;
-    }
-
-    private void scan(Player player) {
-        int now = Bukkit.getCurrentTick();
-        for (ItemStack stack : player.getInventory().getContents()) settle(player, stack);
-        settle(player, player.getItemOnCursor());
-        Map<UUID, Integer> clocks = carriedSince.get(player.getUniqueId());
-        if (clocks != null) {
-            clocks.values().removeIf(last -> last != now);
-            if (clocks.isEmpty()) carriedSince.remove(player.getUniqueId());
-        }
-    }
-
-    private void display(Player player) {
-        ItemStack held = player.getInventory().getItemInMainHand();
-        if (!enchantedSpear(held)) held = player.getInventory().getItemInOffHand();
-        if (!enchantedSpear(held)) {
-            if (displaying.remove(player.getUniqueId())) player.sendActionBar(Component.empty());
-            return;
-        }
-        Rule rule = rules.get(held.getType());
-        State state = read(held);
-        int charges = state == null ? rule.capacity() : state.charges();
-        String text = "Lunge " + charges + "/" + rule.capacity();
-        if (state != null) text += "  •  Next charge in " + Math.ceilDiv(state.remaining(), 20) + "s";
-        player.sendActionBar(Component.text(text));
-        displaying.add(player.getUniqueId());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void drop(PlayerDropItemEvent event) {
-        Player player = event.getPlayer();
-        State state = settle(player, event.getItemDrop().getItemStack());
-        if (state != null) clocks(player).remove(state.id());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void pickup(EntityPickupItemEvent event) {
-        if (event.getEntity() instanceof Player player) {
-            State state = read(event.getItem().getItemStack());
-            if (state != null) clocks(player).put(state.id(), Bukkit.getCurrentTick());
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void move(InventoryClickEvent event) {
-        if (event.getWhoClicked() instanceof Player player) inventoryTransition(player);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void drag(InventoryDragEvent event) {
-        if (event.getWhoClicked() instanceof Player player) inventoryTransition(player);
-    }
-
-    private void inventoryTransition(Player player) {
-        // Settle the outgoing stacks before vanilla copies them to the destination.
-        // Reobserve on the following tick to start any newly carried timers.
-        scan(player);
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (player.isOnline()) scan(player);
-        });
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void join(PlayerJoinEvent event) {
-        scan(event.getPlayer());
+        load(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void quit(PlayerQuitEvent event) {
-        Player player = event.getPlayer();
-        scan(player);
-        carriedSince.remove(player.getUniqueId());
-        displaying.remove(player.getUniqueId());
+        unload(event.getPlayer());
     }
 }

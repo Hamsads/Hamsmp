@@ -1,4 +1,5 @@
-# A depleted spear recovers one charge per interval while carried by an online player.
+# Each player's shared pool recovers one spent charge at a time while online.
+# A spent charge keeps the interval of the spear that spent it.
 spears:
   wooden:    {capacity: 1, charge-cooldown-seconds: 60}
   stone:     {capacity: 1, charge-cooldown-seconds: 60}
