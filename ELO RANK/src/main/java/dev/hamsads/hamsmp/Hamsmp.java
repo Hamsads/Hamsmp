@@ -51,7 +51,11 @@ public final class Hamsmp extends JavaPlugin {
 
     private LiteralArgumentBuilder<CommandSourceStack> versionCommand() {
         return Commands.literal("version")
-                .executes(context -> sendVersion(context.getSource().getSender()))
+                .executes(context -> {
+                    // Plain /version keeps Paper's own Minecraft and server version output.
+                    CommandSender sender = context.getSource().getSender();
+                    return Bukkit.dispatchCommand(sender, "bukkit:version") ? Command.SINGLE_SUCCESS : 0;
+                })
                 .then(Commands.argument("plugin", StringArgumentType.word())
                         .suggests((context, builder) -> {
                             for (Plugin plugin : getServer().getPluginManager().getPlugins()) {
@@ -73,12 +77,12 @@ public final class Hamsmp extends JavaPlugin {
     private int sendVersion(CommandSender sender) {
         sender.sendMessage(Component.text("Hamsmp ", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD)
                 .append(Component.text("v" + getPluginMeta().getVersion(), NamedTextColor.GREEN)));
-        sender.sendMessage(Component.text("Welcome to the official Hamsmp Plugin!", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Author(s): ", NamedTextColor.DARK_PURPLE)
                 .append(Component.text("Hamsads", NamedTextColor.GREEN)));
         sender.sendMessage(Component.text("Discord: ", NamedTextColor.DARK_PURPLE)
                 .append(Component.text("discord.gg/PJWhDk2htC", NamedTextColor.BLUE, TextDecoration.UNDERLINED)
                         .clickEvent(ClickEvent.openUrl(DISCORD))));
+        sender.sendMessage(Component.text("Welcome to the official Hamsmp Plugin!", NamedTextColor.GRAY));
         return Command.SINGLE_SUCCESS;
     }
 

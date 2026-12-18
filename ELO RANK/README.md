@@ -5,7 +5,7 @@ Hamsmp is a Minecraft Java Edition plugin by **Hamsads** for Paper **26.3**. It 
 ## Install
 
 1. Stop Paper, replace the previous Hamsmp JAR in `plugins` with `dist/Hamsmp-1.1.0.jar`, and start the server.
-2. Run `/version` to see the plugin version and author.
+2. Run `/version Hamsmp` to see the plugin version and author. Plain `/version` still shows the Minecraft and server version.
 
    ```text
    Hamsmp VERSION: 1.1.0
