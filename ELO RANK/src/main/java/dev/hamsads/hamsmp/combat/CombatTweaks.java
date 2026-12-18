@@ -5,6 +5,8 @@ import dev.hamsads.hamsmp.mace.MaceRules;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -14,7 +16,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
-/** Limits minecart damage and tells the player who landed a hit how much health the victim has left. */
+/** Limits minecart damage and tells the attacker how many hearts the victim has left. */
 public final class CombatTweaks implements Listener {
     private static final String FILE = "combat.yml";
     private final JavaPlugin plugin;
@@ -46,23 +48,40 @@ public final class CombatTweaks implements Listener {
     public void hitFeedback(EntityDamageByEntityEvent event) {
         if (!(event.getEntity() instanceof Player victim)) return;
         if (!settings.get(FILE).getBoolean("combat.hit-feedback.enabled", true)) return;
-        Player attacker = attackerOf(event.getDamager());
+        Player attacker = attackerOf(event);
         if (attacker == null || attacker.equals(victim)) return;
         // Health is read on the next tick, once the damage has been applied.
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            double health = Math.max(0, victim.getHealth());
-            NamedTextColor colour = health <= 6 ? NamedTextColor.RED : NamedTextColor.GREEN;
-            attacker.sendMessage(Component.text("Hit ", NamedTextColor.GRAY)
-                    .append(Component.text(victim.getName(), NamedTextColor.WHITE))
-                    .append(Component.text(" - ", NamedTextColor.GRAY))
-                    .append(Component.text(String.format(Locale.ROOT, "%.1f", health) + " HP left", colour)));
-        });
+        plugin.getServer().getScheduler().runTask(plugin, () -> sendHearts(attacker, victim));
     }
 
-    private static Player attackerOf(Entity damager) {
+    // Sends "<name> - x/y Hearts". Absorption counts towards the current hearts.
+    private static void sendHearts(Player attacker, Player victim) {
+        double health = Math.max(0, victim.getHealth() + victim.getAbsorptionAmount());
+        AttributeInstance maxAttribute = victim.getAttribute(Attribute.MAX_HEALTH);
+        double max = maxAttribute == null ? 20 : maxAttribute.getValue();
+        NamedTextColor colour = health <= 6 ? NamedTextColor.RED : NamedTextColor.GREEN;
+        attacker.sendMessage(Component.text(victim.getName(), NamedTextColor.WHITE)
+                .append(Component.text(" - ", NamedTextColor.GRAY))
+                .append(Component.text(hearts(health) + "/" + hearts(max) + " Hearts", colour)));
+    }
+
+    // Health points to hearts: 2 HP per heart. Whole numbers show without a decimal.
+    static String hearts(double points) {
+        double value = points / 2;
+        if (value == Math.rint(value)) return String.valueOf((long) value);
+        return String.format(Locale.ROOT, "%.1f", value);
+    }
+
+    private Player attackerOf(EntityDamageByEntityEvent event) {
+        Entity damager = event.getDamager();
+        if (damager instanceof Player player) {
+            // Only mace smashes are reported. Normal hits and cancelled hits are not.
+            return MaceRules.holdingMace(player) && MaceRules.isSmash(player, settings) ? player : null;
+        }
         if (damager instanceof AbstractArrow arrow && arrow.getShooter() instanceof Player shooter) return shooter;
-        if (damager instanceof Player player && MaceRules.holdingMace(player)) return player;
         if (isMinecart(damager)) {
+            // The damage source names the rider even when the passenger list is empty.
+            if (event.getDamageSource().getCausingEntity() instanceof Player causer) return causer;
             for (Entity passenger : damager.getPassengers()) {
                 if (passenger instanceof Player rider) return rider;
             }

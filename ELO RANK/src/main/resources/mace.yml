@@ -2,6 +2,8 @@ mace:
   # When true, maces cannot be enchanted at an enchanting table or anvil.
   # Use /hamsmp mace refresh to strip enchantments from maces that already have them.
   block-enchants: true
+  # When true, breeze rods and other repair items cannot repair maces at an anvil. Renaming still works.
+  block-repair: true
   # Time after a mace smash before the mace can hit again, in seconds (180 is 3 minutes).
   cooldown-seconds: 180
   # A hit only starts the cooldown if the player fell at least this far (in blocks) before hitting. 1.5 is a smash.

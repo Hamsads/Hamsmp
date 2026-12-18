@@ -131,15 +131,19 @@ public final class SpearCharges implements Listener {
     private final Map<UUID, Integer> heldSince = new HashMap<>();
     private final Map<UUID, Rule> heldRuleSeen = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
+    // The spear type whose item cooldown overlay is currently shown for each player.
+    private final Map<UUID, Material> overlaid = new HashMap<>();
     private final JavaPlugin plugin;
     private final Settings settings;
     private final NamespacedKey stateKey;
+    private final NamespacedKey timerKey;
     private BukkitTask task;
 
     public SpearCharges(JavaPlugin plugin, Settings settings) {
         this.plugin = plugin;
         this.settings = settings;
         stateKey = new NamespacedKey(plugin, "player_spear_pool");
+        timerKey = new NamespacedKey(plugin, "spear_timer");
         rules = readRules();
         excludedContainers = readExcludedContainers();
     }
@@ -202,6 +206,7 @@ public final class SpearCharges implements Listener {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 Rule held = heldRule(player);
                 Pool pool = update(player, held, now);
+                updateOverlay(player, heldMaterial(player), pool);
                 // A new spear type starts its own fade, including when switching straight from another spear.
                 if (held == null) {
                     heldSince.remove(player.getUniqueId());
@@ -225,7 +230,22 @@ public final class SpearCharges implements Listener {
     public void stop() {
         if (task != null) task.cancel();
         Bukkit.getOnlinePlayers().forEach(this::unload);
+        overlaid.forEach((id, material) -> {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null) player.setCooldown(material, 0);
+        });
+        overlaid.clear();
         attempts.clear();
+    }
+
+    /** Whether the player wants the recharge countdown on the action bar. On by default. */
+    public boolean timerOn(Player player) {
+        Boolean value = player.getPersistentDataContainer().get(timerKey, PersistentDataType.BOOLEAN);
+        return value == null || value;
+    }
+
+    public void setTimer(Player player, boolean on) {
+        player.getPersistentDataContainer().set(timerKey, PersistentDataType.BOOLEAN, on);
     }
 
     // Admin reset: forget the saved pool so the next time a spear is held, it starts full.
@@ -264,6 +284,29 @@ public final class SpearCharges implements Listener {
             for (ItemStack child : container.getInventory().getContents()) best = Math.max(best, longestIn(child, depth + 1));
         }
         return best;
+    }
+
+    // The spear type in the player's hands, or null when no lunge spear is held.
+    private Material heldMaterial(Player player) {
+        var inventory = player.getInventory();
+        if (ruleFor(inventory.getItemInMainHand()) != null) return inventory.getItemInMainHand().getType();
+        if (ruleFor(inventory.getItemInOffHand()) != null) return inventory.getItemInOffHand().getType();
+        return null;
+    }
+
+    // Shows the item cooldown overlay on the held spear until its next charge, like the shield and mace.
+    private void updateOverlay(Player player, Material held, Pool pool) {
+        UUID id = player.getUniqueId();
+        Material previous = overlaid.get(id);
+        if (previous != null && previous != held) {
+            player.setCooldown(previous, 0);
+            overlaid.remove(id);
+        }
+        if (held == null || pool == null) return;
+        int ticks = pool.charges < pool.rule.capacity() ? pool.nextChargeTicks() : 0;
+        player.setCooldown(held, ticks);
+        if (ticks > 0) overlaid.put(id, held);
+        else overlaid.remove(id);
     }
 
     private Rule heldRule(Player player) {
@@ -313,7 +356,7 @@ public final class SpearCharges implements Listener {
 
     private void display(Player player, Pool pool, int now) {
         String message = "Charge: " + pool.charges + "/" + pool.rule.capacity();
-        if (pool.charges < pool.rule.capacity()) {
+        if (pool.charges < pool.rule.capacity() && timerOn(player)) {
             message += "  •  Next charge in " + Math.ceilDiv(pool.nextChargeTicks(), 20) + "s";
         }
         player.sendActionBar(Component.text(message, fadedColour(player, pool.rule, now)));

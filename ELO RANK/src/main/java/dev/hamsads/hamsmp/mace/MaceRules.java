@@ -9,6 +9,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.enchantments.Enchantment;
@@ -22,14 +23,17 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
-/** Mace rules: optional enchanting block, capped and lethal damage, and a cooldown after each smash. */
+/** Mace rules: enchanting and repair blocks, capped and lethal damage, and a cooldown after each smash. */
 public final class MaceRules implements Listener {
     private static final String FILE = "mace.yml";
     private final JavaPlugin plugin;
     private final Settings settings;
+    private final NamespacedKey timerKey;
     // Cooldowns are held in memory, so restarts clear them.
     private final Map<UUID, Cooldown> cooldowns = new HashMap<>();
 
@@ -39,6 +43,7 @@ public final class MaceRules implements Listener {
     public MaceRules(JavaPlugin plugin, Settings settings) {
         this.plugin = plugin;
         this.settings = settings;
+        timerKey = new NamespacedKey(plugin, "mace_timer");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -50,18 +55,23 @@ public final class MaceRules implements Listener {
     public void blockAnvil(PrepareAnvilEvent event) {
         ItemStack result = event.getResult();
         ItemStack base = event.getInventory().getFirstItem();
-        if (!blockEnchants() || result == null || base == null || result.getType() != Material.MACE) return;
+        if (result == null || base == null || result.getType() != Material.MACE) return;
         // Renaming keeps the same enchantments, so only results with new enchantments are removed.
-        if (!result.getEnchantments().equals(base.getEnchantments())) event.setResult(null);
+        if (blockEnchants() && !result.getEnchantments().equals(base.getEnchantments())) {
+            event.setResult(null);
+            return;
+        }
+        // Breeze rods and other repair items cannot restore durability. Renaming is still allowed.
+        if (blockRepair() && repaired(base, result)) event.setResult(null);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void maceDamage(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player attacker) || !holdingMace(attacker)) return;
         var config = settings.get(FILE);
-        boolean smash = attacker.getFallDistance() >= config.getDouble("mace.smash-fall-distance", 1.5);
+        boolean smash = isSmash(attacker, settings);
         if (smash && cooldowns.containsKey(attacker.getUniqueId())) {
-            // Smashes do no damage until the cooldown ends. The action bar shows the time left.
+            // Smashes do no damage until the cooldown ends. Normal hits still work.
             event.setCancelled(true);
             return;
         }
@@ -99,7 +109,7 @@ public final class MaceRules implements Listener {
             clear(id);
             return;
         }
-        if (holdingMace(player)) {
+        if (holdingMace(player) && timerOn(player)) {
             player.sendActionBar(Component.text(format(cooldown.readyAt() - Bukkit.getCurrentTick()), NamedTextColor.RED));
         }
     }
@@ -107,9 +117,7 @@ public final class MaceRules implements Listener {
     private void finish(UUID id) {
         clear(id);
         Player player = Bukkit.getPlayer(id);
-        if (player != null && player.isOnline()) {
-            player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
-        }
+        if (player != null && player.isOnline()) ding(player);
     }
 
     // Removes the cooldown, its tasks and the item overlay. Used when the cooldown ends or is reset.
@@ -123,15 +131,36 @@ public final class MaceRules implements Listener {
         if (player != null) player.setCooldown(Material.MACE, 0);
     }
 
-    /** Admin reset: clears the cooldown straight away. */
+    /** Admin reset: clears the cooldown straight away and rings the ding if one was running. */
     public void resetCooldown(Player player) {
+        boolean active = cooldowns.containsKey(player.getUniqueId());
         clear(player.getUniqueId());
+        if (active) ding(player);
+    }
+
+    /** Whether the player wants the mace countdown on the action bar. Off by default. */
+    public boolean timerOn(Player player) {
+        Boolean value = player.getPersistentDataContainer().get(timerKey, PersistentDataType.BOOLEAN);
+        return value != null && value;
+    }
+
+    public void setTimer(Player player, boolean on) {
+        player.getPersistentDataContainer().set(timerKey, PersistentDataType.BOOLEAN, on);
+    }
+
+    private static void ding(Player player) {
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
     }
 
     /** Formats ticks as "Xm Ys", rounding seconds up. */
     static String format(int ticks) {
         int seconds = Math.max(0, (int) Math.ceil(ticks / 20.0));
         return (seconds / 60) + "m " + (seconds % 60) + "s";
+    }
+
+    /** A smash is a hit made while falling at least smash-fall-distance blocks. */
+    public static boolean isSmash(Player player, Settings settings) {
+        return player.getFallDistance() >= settings.get(FILE).getDouble("mace.smash-fall-distance", 1.5);
     }
 
     /** Strips enchantments from maces held by online players or lying in loaded worlds. Returns the count. */
@@ -163,8 +192,20 @@ public final class MaceRules implements Listener {
         return settings.get(FILE).getBoolean("mace.block-enchants", true);
     }
 
+    private boolean blockRepair() {
+        return settings.get(FILE).getBoolean("mace.block-repair", true);
+    }
+
     public static boolean holdingMace(Player player) {
         return player.getInventory().getItemInMainHand().getType() == Material.MACE;
+    }
+
+    // True when the result has less damage than the base mace, meaning it was repaired.
+    private static boolean repaired(ItemStack base, ItemStack result) {
+        if (!(base.getItemMeta() instanceof Damageable before) || !(result.getItemMeta() instanceof Damageable after)) {
+            return false;
+        }
+        return after.getDamage() < before.getDamage();
     }
 
     private static boolean strip(ItemStack item) {

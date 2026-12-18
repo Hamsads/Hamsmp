@@ -60,6 +60,7 @@ public final class Hamsmp extends JavaPlugin {
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             event.registrar().register(versionCommand().build(), "Show the Hamsmp plugin version");
             event.registrar().register(adminCommand().build(), "Configure Hamsmp features");
+            event.registrar().register(timerCommand().build(), "Turn your own cooldown timers on or off");
         });
     }
 
@@ -208,7 +209,7 @@ public final class Hamsmp extends JavaPlugin {
                             }
                             mace.resetCooldown(target);
                             sender.sendMessage(Component.text(
-                                    "Reset the mace cooldown for " + target.getName() + ".", NamedTextColor.GREEN));
+                                    "Reset Mace cooldown for " + target.getName() + ".", NamedTextColor.GREEN));
                             return Command.SINGLE_SUCCESS;
                         }))));
 
@@ -219,6 +220,33 @@ public final class Hamsmp extends JavaPlugin {
                 .then(shieldCommand)
                 .then(maceCommand)
                 .then(reloadCommand);
+    }
+
+    // Players turn their own action bar timers on or off. This command needs no admin permission.
+    private LiteralArgumentBuilder<CommandSourceStack> timerCommand() {
+        var timer = Commands.literal("timer");
+        for (String feature : List.of("spear", "mace")) {
+            var featureCommand = Commands.literal(feature);
+            featureCommand.then(Commands.literal("on").executes(context ->
+                    setTimer(context.getSource().getSender(), feature, true)));
+            featureCommand.then(Commands.literal("off").executes(context ->
+                    setTimer(context.getSource().getSender(), feature, false)));
+            timer.then(featureCommand);
+        }
+        return timer;
+    }
+
+    private int setTimer(CommandSender sender, String feature, boolean on) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(Component.text("Only players have their own timers.", NamedTextColor.RED));
+            return 0;
+        }
+        String label = feature.equals("spear") ? "Spear" : "Mace";
+        if (feature.equals("spear")) spears.setTimer(player, on);
+        else mace.setTimer(player, on);
+        sender.sendMessage(Component.text(label + " cooldown timer is now " + (on ? "on" : "off") + ".",
+                NamedTextColor.GREEN));
+        return Command.SINGLE_SUCCESS;
     }
 
     private int setShieldStuns(CommandSender sender, boolean enabled) {
