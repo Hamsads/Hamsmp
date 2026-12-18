@@ -439,7 +439,7 @@ public final class EggProtection implements Listener {
     // A cancelled click can leave the client showing an item the server removed, so resend the real inventory.
     private void resync(HumanEntity who) {
         Bukkit.getScheduler().runTask(plugin, () -> {
-            who.updateInventory();
+            if (who instanceof Player player) player.updateInventory();
             auditRequested = true;
         });
     }
