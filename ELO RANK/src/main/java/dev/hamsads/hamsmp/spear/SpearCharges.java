@@ -34,7 +34,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public final class SpearCharges implements Listener {
-    private record Rule(int capacity, int interval, TextColor color) {}
+    private record Rule(int capacity, int interval, TextColor color, boolean fadeIn) {}
 
     // One timer per missing charge, front first. Only the front timer counts down, and each
     // timer keeps the interval of the spear that created it. After every change:
@@ -109,7 +109,7 @@ public final class SpearCharges implements Listener {
             if (data == null || data.length < 4 || data[0] < 1 || data[1] < 1
                     || data[2] < 0 || data[2] > data[0] || data[3] < 0) return null;
             // The real colour is set on the first update, when the held spear is compared with this rule.
-            Pool pool = new Pool(new Rule(data[0], data[1], TextColor.color(0xFFFFFF)), data[2], now);
+            Pool pool = new Pool(new Rule(data[0], data[1], TextColor.color(0xFFFFFF), false), data[2], now);
             // Saves from earlier versions may hold an extra-slot timer in data[3].
             if (data[3] > 0) pool.timers.addLast(data[3]);
             for (int index = 4; index < data.length; index++) {
@@ -148,26 +148,26 @@ public final class SpearCharges implements Listener {
 
     private Map<Material, Rule> readRules() {
         Map<Material, Rule> loaded = new EnumMap<>(Material.class);
-        readSpear(loaded, Material.WOODEN_SPEAR, "wooden", 180, TextColor.color(0x8B5A2B));
-        readSpear(loaded, Material.STONE_SPEAR, "stone", 150, TextColor.color(0x9E9E9E));
-        readSpear(loaded, Material.COPPER_SPEAR, "copper", 120, TextColor.color(0xB8733A));
-        readSpear(loaded, Material.IRON_SPEAR, "iron", 120, TextColor.color(0xF2F2F2));
-        readSpear(loaded, Material.GOLDEN_SPEAR, "golden", 90, TextColor.color(0xFCDB3C));
-        readSpear(loaded, Material.DIAMOND_SPEAR, "diamond", 100, TextColor.color(0x5DECF5));
+        readSpear(loaded, Material.WOODEN_SPEAR, "wooden", 180, TextColor.color(0x8B5A2B), false);
+        readSpear(loaded, Material.STONE_SPEAR, "stone", 150, TextColor.color(0x9E9E9E), false);
+        readSpear(loaded, Material.COPPER_SPEAR, "copper", 120, TextColor.color(0xB8733A), false);
+        readSpear(loaded, Material.IRON_SPEAR, "iron", 120, TextColor.color(0xF2F2F2), false);
+        readSpear(loaded, Material.GOLDEN_SPEAR, "golden", 90, TextColor.color(0xFCDB3C), false);
+        readSpear(loaded, Material.DIAMOND_SPEAR, "diamond", 100, TextColor.color(0x5DECF5), false);
         // Pure black would vanish on the action bar, so netherite uses a very dark grey.
-        readSpear(loaded, Material.NETHERITE_SPEAR, "netherite", 99, TextColor.color(0x9B4DCA));
+        readSpear(loaded, Material.NETHERITE_SPEAR, "netherite", 99, TextColor.color(0x9B4DCA), true);
         return loaded;
     }
 
     private void readSpear(Map<Material, Rule> target, Material material, String name, int defaultSeconds,
-                           TextColor color) {
+                           TextColor color, boolean fadeIn) {
         String path = "spears." + name + ".";
         int capacity = plugin.getConfig().getInt(path + "capacity", 1);
         int seconds = plugin.getConfig().getInt(path + "charge-cooldown-seconds", defaultSeconds);
         if (capacity <= 0 || seconds <= 0 || seconds > Integer.MAX_VALUE / 20) {
             throw new IllegalArgumentException("Invalid capacity or cooldown for " + path + " in config.yml");
         }
-        target.put(material, new Rule(capacity, seconds * 20, color));
+        target.put(material, new Rule(capacity, seconds * 20, color, fadeIn));
     }
 
     private Set<String> readExcludedContainers() {
@@ -312,7 +312,7 @@ public final class SpearCharges implements Listener {
     // Fades the spear colour in from dark over the first second after the spear is taken out.
     private TextColor fadedColour(Player player, Rule rule, int now) {
         Integer since = heldSince.get(player.getUniqueId());
-        if (since == null) return rule.color();
+        if (since == null || !rule.fadeIn()) return rule.color();
         float progress = Math.min(1f, Math.max(0f, (now - since) / 20f));
         int target = rule.color().value();
         int dark = 0x202020;
