@@ -1,4 +1,4 @@
-package dev.hamsads.hamsmp;
+package dev.hamsads.hamsmp.shield;
 
 import io.papermc.paper.event.player.PlayerShieldDisableEvent;
 import java.util.HashMap;

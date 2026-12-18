@@ -1,4 +1,4 @@
-package dev.hamsads.hamsmp;
+package dev.hamsads.hamsmp.spear;
 
 import io.papermc.paper.event.entity.EntityLungeEvent;
 import java.util.ArrayDeque;
@@ -28,7 +28,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
-final class SpearCharges implements Listener {
+public final class SpearCharges implements Listener {
     private record Rule(int capacity, int interval) {}
 
     private static final TextColor ORANGE = TextColor.color(0xFFA500);
@@ -131,7 +131,7 @@ final class SpearCharges implements Listener {
     private final NamespacedKey stateKey;
     private BukkitTask task;
 
-    SpearCharges(JavaPlugin plugin) {
+    public SpearCharges(JavaPlugin plugin) {
         this.plugin = plugin;
         stateKey = new NamespacedKey(plugin, "player_spear_pool");
         configure(Material.WOODEN_SPEAR, "wooden", 1, 60);
@@ -153,7 +153,7 @@ final class SpearCharges implements Listener {
         rules.put(material, new Rule(capacity, seconds * 20));
     }
 
-    void start() {
+    public void start() {
         Bukkit.getOnlinePlayers().forEach(this::load);
         task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             int now = Bukkit.getCurrentTick();
@@ -169,7 +169,7 @@ final class SpearCharges implements Listener {
         }, 1, 5);
     }
 
-    void stop() {
+    public void stop() {
         if (task != null) task.cancel();
         Bukkit.getOnlinePlayers().forEach(this::unload);
         attempts.clear();

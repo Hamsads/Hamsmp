@@ -1,4 +1,4 @@
-package dev.hamsads.hamsmp;
+package dev.hamsads.hamsmp.egg;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -68,7 +68,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 
 /** Protects the portable egg through ordinary Paper inventory, item and block events. */
-final class EggProtection implements Listener {
+public final class EggProtection implements Listener {
     private final JavaPlugin plugin;
     private final NamespacedKey identityKey;
     private final NamespacedKey ownerKey;
@@ -83,7 +83,7 @@ final class EggProtection implements Listener {
     private boolean auditRequested;
     private Location deathDrop;
 
-    EggProtection(JavaPlugin plugin) {
+    public EggProtection(JavaPlugin plugin) {
         this.plugin = plugin;
         identityKey = new NamespacedKey(plugin, "dragon_egg_identity");
         ownerKey = new NamespacedKey(plugin, "dragon_egg_owner");
@@ -91,7 +91,7 @@ final class EggProtection implements Listener {
         recoveryItemKey = new NamespacedKey(plugin, "dragon_egg_pending_recovery");
     }
 
-    void start() {
+    public void start() {
         primaryWorld = Bukkit.getWorlds().stream()
                 .filter(world -> world.getEnvironment() == World.Environment.NORMAL)
                 .findFirst().orElse(Bukkit.getWorlds().getFirst());
@@ -107,7 +107,7 @@ final class EggProtection implements Listener {
         task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
-    void stop() {
+    public void stop() {
         if (task != null) task.cancel();
         drops.clear();
     }
@@ -120,7 +120,7 @@ final class EggProtection implements Listener {
         return block.getType() == Material.DRAGON_EGG;
     }
 
-    boolean isHolder(Player player) {
+    public boolean isHolder(Player player) {
         if (player.isDead() || !player.getUniqueId().toString().equals(owner)) return false;
         for (ItemStack item : player.getInventory().getStorageContents()) {
             if (signed(item)) return true;
