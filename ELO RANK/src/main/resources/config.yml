@@ -1,13 +1,13 @@
 # Each player's shared pool recovers one spent charge at a time while online.
 # A spent charge keeps the interval of the spear that spent it.
 spears:
-  wooden:    {capacity: 1, charge-cooldown-seconds: 60}
-  stone:     {capacity: 1, charge-cooldown-seconds: 60}
-  copper:    {capacity: 1, charge-cooldown-seconds: 60}
-  iron:      {capacity: 2, charge-cooldown-seconds: 60}
-  golden:    {capacity: 1, charge-cooldown-seconds: 45}
-  diamond:   {capacity: 3, charge-cooldown-seconds: 90}
-  netherite: {capacity: 3, charge-cooldown-seconds: 60}
+  wooden:    {capacity: 1, charge-cooldown-seconds: 180}
+  stone:     {capacity: 1, charge-cooldown-seconds: 150}
+  copper:    {capacity: 1, charge-cooldown-seconds: 120}
+  iron:      {capacity: 1, charge-cooldown-seconds: 120}
+  golden:    {capacity: 1, charge-cooldown-seconds: 90}
+  diamond:   {capacity: 1, charge-cooldown-seconds: 100}
+  netherite: {capacity: 1, charge-cooldown-seconds: 99}
 
 dragon-egg:
   effects:

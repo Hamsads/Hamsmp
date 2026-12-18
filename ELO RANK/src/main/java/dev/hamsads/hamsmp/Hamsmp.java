@@ -1,21 +1,30 @@
 package dev.hamsads.hamsmp;
 
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import io.papermc.paper.command.brigadier.CommandSourceStack;
-import io.papermc.paper.command.brigadier.Commands;
-import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import dev.hamsads.hamsmp.egg.EggEffects;
 import dev.hamsads.hamsmp.egg.EggProtection;
 import dev.hamsads.hamsmp.shield.ShieldStuns;
 import dev.hamsads.hamsmp.spear.SpearCharges;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import java.util.List;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.util.List;
-
 public final class Hamsmp extends JavaPlugin {
+    private static final String DISCORD = "https://discord.gg/PJWhDk2htC";
+
     private SpearCharges spears;
     private ShieldStuns stuns;
     private EggProtection egg;
@@ -35,23 +44,41 @@ public final class Hamsmp extends JavaPlugin {
         effects.start();
         spears.start();
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
-            var version = Commands.literal("version")
-                    .executes(context -> sendVersion(context.getSource().getSender()));
-            // Keep Paper's existing plugin lookup, permissions and tab completion.
-            var original = event.registrar().getDispatcher().getRoot().getChild("bukkit:version");
-            if (original != null) {
-                original.getChildren().forEach(child -> version.then(
-                        child.createBuilder().requires(source -> original.canUse(source) && child.canUse(source))));
-            }
-            event.registrar().register(version.build(), "Show the Hamsmp plugin version");
-            event.registrar().register(adminCommand().build(), "Configure dragon egg effects");
+            event.registrar().register(versionCommand().build(), "Show the Hamsmp plugin version");
+            event.registrar().register(adminCommand().build(), "Configure Hamsmp features");
         });
     }
 
+    private LiteralArgumentBuilder<CommandSourceStack> versionCommand() {
+        return Commands.literal("version")
+                .executes(context -> sendVersion(context.getSource().getSender()))
+                .then(Commands.argument("plugin", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            for (Plugin plugin : getServer().getPluginManager().getPlugins()) {
+                                builder.suggest(plugin.getName());
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            CommandSender sender = context.getSource().getSender();
+                            String name = StringArgumentType.getString(context, "plugin");
+                            if (name.equalsIgnoreCase(getPluginMeta().getName())) {
+                                return sendVersion(sender);
+                            }
+                            // Other plugins keep Paper's own version output.
+                            return Bukkit.dispatchCommand(sender, "bukkit:version " + name) ? Command.SINGLE_SUCCESS : 0;
+                        }));
+    }
+
     private int sendVersion(CommandSender sender) {
-        sender.sendPlainMessage("Hamsmp VERSION: " + getPluginMeta().getVersion());
-        sender.sendPlainMessage("Welcome to the official Hamsmp Plugin!");
-        sender.sendPlainMessage("Author(s): Hamsads");
+        sender.sendMessage(Component.text("Hamsmp ", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD)
+                .append(Component.text("v" + getPluginMeta().getVersion(), NamedTextColor.GREEN)));
+        sender.sendMessage(Component.text("Welcome to the official Hamsmp Plugin!", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Author(s): ", NamedTextColor.DARK_PURPLE)
+                .append(Component.text("Hamsads", NamedTextColor.GREEN)));
+        sender.sendMessage(Component.text("Discord: ", NamedTextColor.DARK_PURPLE)
+                .append(Component.text("discord.gg/PJWhDk2htC", NamedTextColor.BLUE, TextDecoration.UNDERLINED)
+                        .clickEvent(ClickEvent.openUrl(DISCORD))));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -75,8 +102,32 @@ public final class Hamsmp extends JavaPlugin {
             }
             eggCommand.then(effectCommand);
         }
-        return Commands.literal("hamsmp").requires(source -> source.getSender().hasPermission("hamsmp.admin"))
-                .then(eggCommand);
+
+        var lungeCommand = Commands.literal("lunge").then(Commands.literal("reset")
+                .then(Commands.argument("player", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            for (Player player : Bukkit.getOnlinePlayers()) {
+                                builder.suggest(player.getName());
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            CommandSender sender = context.getSource().getSender();
+                            Player target = Bukkit.getPlayerExact(StringArgumentType.getString(context, "player"));
+                            if (target == null) {
+                                sender.sendMessage(Component.text("That player is not online.", NamedTextColor.RED));
+                                return 0;
+                            }
+                            spears.reset(target);
+                            sender.sendMessage(Component.text(
+                                    "Reset Lunge charges for " + target.getName() + ".", NamedTextColor.GREEN));
+                            return Command.SINGLE_SUCCESS;
+                        })));
+
+        return Commands.literal("hamsmp")
+                .requires(source -> source.getSender().hasPermission("hamsmp.admin"))
+                .then(eggCommand)
+                .then(lungeCommand);
     }
 
     @Override

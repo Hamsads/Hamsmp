@@ -25,15 +25,17 @@ The action bar is green at full capacity, orange when at least one charge is ava
 
 | Spear | Charges | Time per charge |
 | --- | ---: | ---: |
-| Wooden, stone, copper | 1 | 60 seconds |
-| Iron | 2 | 60 seconds |
-| Golden | 1 | 45 seconds |
-| Diamond | 3 | 90 seconds |
-| Netherite | 3 | 60 seconds |
+| Wooden | 1 | 180 seconds |
+| Stone | 1 | 150 seconds |
+| Copper | 1 | 120 seconds |
+| Iron | 1 | 120 seconds |
+| Golden | 1 | 90 seconds |
+| Diamond | 1 | 100 seconds |
+| Netherite | 1 | 99 seconds |
 
-Recovery runs one charge at a time while the player is online. Each spent charge keeps the interval of the spear that spent it. A netherite spear emptied at once returns to one, two and three charges after 60, 120 and 180 seconds of online time. Storing or trading a spear leaves the cooldown with the player. Logging out or stopping the server pauses it.
+Recovery runs one charge at a time while the player is online. Each spent charge keeps the interval of the spear that spent it, and the timer runs only while the player is online. Storing or trading a spear leaves the cooldown with the player. Logging out or stopping the server pauses it. `/hamsmp lunge reset <player>` clears a player's Lunge charges and timers, so the next Lunge spear they hold starts full.
 
-Switching to a spear with a smaller capacity caps the available balance at that spear’s maximum. Switching to a larger spear opens empty slots. For example, after spending the only wooden charge, switching to netherite shows `0/3`. The first charge returns when the original wooden timer finishes. Additional empty slots fill one by one at the netherite rate.
+Switching to a spear with a smaller capacity caps the available balance at that spear’s maximum. Switching to a larger spear opens empty slots. These examples only apply if you raise a capacity in `config.yml`, since every spear defaults to one charge. For example, with netherite capacity set to 3, after spending the only wooden charge, switching to netherite shows `0/3`. The first charge returns when the original wooden timer finishes. Additional empty slots fill one by one at the netherite rate.
 
 On upgrade from 1.0.0, each player starts with a fresh shared pool. Old per-item timers are ignored because they record the spear's identity but have no player owner.
 

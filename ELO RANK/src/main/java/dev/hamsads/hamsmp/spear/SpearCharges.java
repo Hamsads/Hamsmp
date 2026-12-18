@@ -4,10 +4,8 @@ import io.papermc.paper.event.entity.EntityLungeEvent;
 import java.util.ArrayDeque;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -33,14 +31,14 @@ public final class SpearCharges implements Listener {
 
     private static final TextColor ORANGE = TextColor.color(0xFFA500);
 
-    // Each spent charge keeps the interval of the spear that spent it. Extra slots
-    // start filling when no spent charge is pending. Once started, a timer stays first.
+    // One timer per missing charge, front first. Only the front timer counts down, and each
+    // timer keeps the interval of the spear that created it. After every change:
+    // charges + timers.size() == capacity.
     private static final class Pool {
         Rule rule;
         int charges;
-        int extraSlotTicks;
         int lastTick;
-        final ArrayDeque<Integer> spent = new ArrayDeque<>();
+        final ArrayDeque<Integer> timers = new ArrayDeque<>();
 
         Pool(Rule rule, int charges, int now) {
             this.rule = rule;
@@ -51,43 +49,35 @@ public final class SpearCharges implements Listener {
         void equip(Rule next) {
             rule = next;
             charges = Math.min(charges, next.capacity());
-            prepareExtraSlot();
+            normalise();
         }
 
-        private void prepareExtraSlot() {
-            if (charges >= rule.capacity()) {
-                extraSlotTicks = 0;
-            } else if (extraSlotTicks == 0 && spent.isEmpty()) {
-                extraSlotTicks = rule.interval();
-            }
+        // Drop timers for slots that no longer exist, then start timers for empty slots.
+        private void normalise() {
+            while (charges + timers.size() > rule.capacity()) timers.removeLast();
+            while (charges + timers.size() < rule.capacity()) timers.addLast(rule.interval());
         }
 
         int nextChargeTicks() {
-            if (extraSlotTicks > 0) return extraSlotTicks;
-            return spent.isEmpty() ? 0 : spent.getFirst();
+            return timers.isEmpty() ? 0 : timers.getFirst();
         }
 
         int advance(int now) {
             int elapsed = now - lastTick;
             lastTick = now;
             int restored = 0;
-            while (elapsed > 0 && nextChargeTicks() > 0) {
-                boolean payingDebt = extraSlotTicks == 0;
-                int left = payingDebt ? spent.removeFirst() : extraSlotTicks;
+            while (elapsed > 0 && !timers.isEmpty()) {
+                int left = timers.removeFirst();
                 int used = Math.min(elapsed, left);
                 left -= used;
                 elapsed -= used;
-                if (payingDebt) {
-                    if (left > 0) spent.addFirst(left);
-                } else {
-                    extraSlotTicks = left;
+                if (left > 0) {
+                    timers.addFirst(left);
+                    break;
                 }
-                if (left == 0) {
-                    if (charges < rule.capacity()) {
-                        charges++;
-                        restored++;
-                    }
-                    prepareExtraSlot();
+                if (charges < rule.capacity()) {
+                    charges++;
+                    restored++;
                 }
             }
             return restored;
@@ -95,17 +85,18 @@ public final class SpearCharges implements Listener {
 
         void spend() {
             charges--;
-            spent.addLast(rule.interval());
+            timers.addLast(rule.interval());
         }
 
+        // Layout: capacity, interval, charges, unused (0), then one timer per missing charge.
         int[] snapshot() {
-            int[] data = new int[4 + spent.size()];
+            int[] data = new int[4 + timers.size()];
             data[0] = rule.capacity();
             data[1] = rule.interval();
             data[2] = charges;
-            data[3] = extraSlotTicks;
+            data[3] = 0;
             int index = 4;
-            for (int ticks : spent) data[index++] = ticks;
+            for (int ticks : timers) data[index++] = ticks;
             return data;
         }
 
@@ -113,12 +104,13 @@ public final class SpearCharges implements Listener {
             if (data == null || data.length < 4 || data[0] < 1 || data[1] < 1
                     || data[2] < 0 || data[2] > data[0] || data[3] < 0) return null;
             Pool pool = new Pool(new Rule(data[0], data[1]), data[2], now);
-            pool.extraSlotTicks = data[3];
+            // Saves from earlier versions may hold an extra-slot timer in data[3].
+            if (data[3] > 0) pool.timers.addLast(data[3]);
             for (int index = 4; index < data.length; index++) {
                 if (data[index] < 1) return null;
-                pool.spent.addLast(data[index]);
+                pool.timers.addLast(data[index]);
             }
-            pool.prepareExtraSlot();
+            pool.normalise();
             return pool;
         }
     }
@@ -126,7 +118,6 @@ public final class SpearCharges implements Listener {
     private final Map<Material, Rule> rules = new EnumMap<>(Material.class);
     private final Map<UUID, Pool> pools = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
-    private final Set<UUID> displaying = new HashSet<>();
     private final JavaPlugin plugin;
     private final NamespacedKey stateKey;
     private BukkitTask task;
@@ -134,13 +125,13 @@ public final class SpearCharges implements Listener {
     public SpearCharges(JavaPlugin plugin) {
         this.plugin = plugin;
         stateKey = new NamespacedKey(plugin, "player_spear_pool");
-        configure(Material.WOODEN_SPEAR, "wooden", 1, 60);
-        configure(Material.STONE_SPEAR, "stone", 1, 60);
-        configure(Material.COPPER_SPEAR, "copper", 1, 60);
-        configure(Material.IRON_SPEAR, "iron", 2, 60);
-        configure(Material.GOLDEN_SPEAR, "golden", 1, 45);
-        configure(Material.DIAMOND_SPEAR, "diamond", 3, 90);
-        configure(Material.NETHERITE_SPEAR, "netherite", 3, 60);
+        configure(Material.WOODEN_SPEAR, "wooden", 1, 180);
+        configure(Material.STONE_SPEAR, "stone", 1, 150);
+        configure(Material.COPPER_SPEAR, "copper", 1, 120);
+        configure(Material.IRON_SPEAR, "iron", 1, 120);
+        configure(Material.GOLDEN_SPEAR, "golden", 1, 90);
+        configure(Material.DIAMOND_SPEAR, "diamond", 1, 100);
+        configure(Material.NETHERITE_SPEAR, "netherite", 1, 99);
     }
 
     private void configure(Material material, String name, int defaultCapacity, int defaultSeconds) {
@@ -160,11 +151,8 @@ public final class SpearCharges implements Listener {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 Rule held = heldRule(player);
                 Pool pool = update(player, held, now);
-                if (held != null) {
-                    display(player, pool);
-                } else if (displaying.remove(player.getUniqueId())) {
-                    player.sendActionBar(Component.empty());
-                }
+                // When no spear is held, the last action bar message is left to fade out on its own.
+                if (held != null) display(player, pool);
             }
         }, 1, 5);
     }
@@ -173,6 +161,12 @@ public final class SpearCharges implements Listener {
         if (task != null) task.cancel();
         Bukkit.getOnlinePlayers().forEach(this::unload);
         attempts.clear();
+    }
+
+    // Admin reset: forget the saved pool so the next time a spear is held, it starts full.
+    public void reset(Player player) {
+        pools.remove(player.getUniqueId());
+        player.getPersistentDataContainer().remove(stateKey);
     }
 
     private Rule ruleFor(ItemStack item) {
@@ -202,7 +196,6 @@ public final class SpearCharges implements Listener {
             save(player, pool);
         }
         pools.remove(player.getUniqueId());
-        displaying.remove(player.getUniqueId());
     }
 
     private Pool update(Player player, Rule held, int now) {
@@ -232,7 +225,6 @@ public final class SpearCharges implements Listener {
         String message = "Lunge " + pool.charges + "/" + pool.rule.capacity();
         if (!full) message += "  •  Next charge in " + Math.ceilDiv(pool.nextChargeTicks(), 20) + "s";
         player.sendActionBar(Component.text(message, color));
-        displaying.add(player.getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
