@@ -6,6 +6,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -169,8 +170,12 @@ public final class SpearCharges implements Listener {
     }
 
     private Set<String> readExcludedContainers() {
+        // Ender chest is the default when the key is missing; bundles and shulker boxes are checked.
+        List<String> configured = plugin.getConfig().contains("spears.excluded-containers")
+                ? plugin.getConfig().getStringList("spears.excluded-containers")
+                : List.of("ENDER_CHEST");
         Set<String> names = new HashSet<>();
-        for (String name : plugin.getConfig().getStringList("spears.excluded-containers")) {
+        for (String name : configured) {
             names.add(name.trim().toUpperCase(java.util.Locale.ROOT));
         }
         return names;
