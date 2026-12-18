@@ -5,7 +5,7 @@ combat:
     # Above the lethal threshold, minecarts cannot leave the player below this health (2.0 is one heart).
     min-health: 2.0
     # At or below this health, minecarts deal full damage and can kill the player.
-    lethal-at-health: 2.0
+    lethal-at-health: 6.0
   hit-feedback:
     # Shows the victim's remaining health to the player who hit them with an arrow or minecart.
     enabled: true

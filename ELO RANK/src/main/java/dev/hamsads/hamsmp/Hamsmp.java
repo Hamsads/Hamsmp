@@ -7,6 +7,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.hamsads.hamsmp.combat.CombatTweaks;
 import dev.hamsads.hamsmp.egg.EggEffects;
 import dev.hamsads.hamsmp.egg.EggProtection;
+import dev.hamsads.hamsmp.mace.MaceRules;
 import dev.hamsads.hamsmp.shield.ShieldStuns;
 import dev.hamsads.hamsmp.spear.SpearCharges;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -33,6 +34,7 @@ public final class Hamsmp extends JavaPlugin {
     private EggProtection egg;
     private EggEffects effects;
     private CombatTweaks combat;
+    private MaceRules mace;
 
     @Override
     public void onEnable() {
@@ -42,12 +44,14 @@ public final class Hamsmp extends JavaPlugin {
         settings.get("egg.yml");
         settings.get("shield.yml");
         settings.get("combat.yml");
+        settings.get("mace.yml");
         spears = new SpearCharges(this, settings);
         stuns = new ShieldStuns(this, settings);
         egg = new EggProtection(this, settings);
         effects = new EggEffects(this, egg, settings);
         combat = new CombatTweaks(this, settings);
-        for (Listener listener : List.of(stuns, spears, egg, effects, combat)) {
+        mace = new MaceRules(this, settings);
+        for (Listener listener : List.of(stuns, spears, egg, effects, combat, mace)) {
             getServer().getPluginManager().registerEvents(listener, this);
         }
         egg.start();
@@ -177,17 +181,56 @@ public final class Hamsmp extends JavaPlugin {
             return Command.SINGLE_SUCCESS;
         });
 
+        var maceCommand = Commands.literal("mace");
+        maceCommand.then(Commands.literal("block-enchants")
+                .then(Commands.literal("on").executes(context -> setBlockEnchants(context.getSource().getSender(), true)))
+                .then(Commands.literal("off").executes(context -> setBlockEnchants(context.getSource().getSender(), false))));
+        maceCommand.then(Commands.literal("refresh").executes(context -> {
+            int stripped = mace.refresh();
+            context.getSource().getSender().sendMessage(Component.text(
+                    "Stripped enchantments from " + stripped + " mace(s).", NamedTextColor.GREEN));
+            return Command.SINGLE_SUCCESS;
+        }));
+        maceCommand.then(Commands.literal("cooldown").then(Commands.literal("reset")
+                .then(Commands.argument("player", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            for (Player player : Bukkit.getOnlinePlayers()) {
+                                builder.suggest(player.getName());
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> {
+                            CommandSender sender = context.getSource().getSender();
+                            Player target = Bukkit.getPlayerExact(StringArgumentType.getString(context, "player"));
+                            if (target == null) {
+                                sender.sendMessage(Component.text("That player is not online.", NamedTextColor.RED));
+                                return 0;
+                            }
+                            mace.resetCooldown(target);
+                            sender.sendMessage(Component.text(
+                                    "Reset the mace cooldown for " + target.getName() + ".", NamedTextColor.GREEN));
+                            return Command.SINGLE_SUCCESS;
+                        }))));
+
         return Commands.literal("hamsmp")
                 .requires(source -> source.getSender().hasPermission("hamsmp.admin"))
                 .then(eggCommand)
                 .then(lungeCommand)
                 .then(shieldCommand)
+                .then(maceCommand)
                 .then(reloadCommand);
     }
 
     private int setShieldStuns(CommandSender sender, boolean enabled) {
         settings.set("shield.yml", "shield-stuns.enabled", enabled);
         sender.sendMessage(Component.text("Shield stuns are now " + (enabled ? "on" : "off") + ".",
+                NamedTextColor.GREEN));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int setBlockEnchants(CommandSender sender, boolean on) {
+        settings.set("mace.yml", "mace.block-enchants", on);
+        sender.sendMessage(Component.text("Mace enchanting is now " + (on ? "blocked" : "allowed") + ".",
                 NamedTextColor.GREEN));
         return Command.SINGLE_SUCCESS;
     }

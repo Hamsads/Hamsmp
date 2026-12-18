@@ -31,7 +31,7 @@ public final class CombatTweaks implements Listener {
         if (finalDamage <= 0) return;
         var config = settings.get(FILE);
         // At or below the lethal threshold the minecart deals full damage and can kill.
-        if (victim.getHealth() <= config.getDouble("combat.minecart.lethal-at-health", 2.0)) return;
+        if (victim.getHealth() <= config.getDouble("combat.minecart.lethal-at-health", 6.0)) return;
         double multiplier = Math.max(0, config.getDouble("combat.minecart.multiplier", 0.8));
         double minHealth = Math.max(0, config.getDouble("combat.minecart.min-health", 2.0));
         // Above the threshold, the damage is capped so the player is left on at least min-health.
