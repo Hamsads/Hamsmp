@@ -72,7 +72,7 @@ Run `/hamsmp reload` after editing a file by hand.
 
 ## Combat
 
-**Minecarts.** Minecart damage is multiplied by `combat.minecart.multiplier` (0.8 by default) and capped so the player stays at or above `min-health` (2.0 by default). At or below `lethal-at-health` (6.0 by default), minecarts deal full damage and can kill. The rider of a minecart counts as the attacker. A player who hits someone with an arrow or minecart sees the victim's remaining health in their chat only.
+**Minecarts.** Minecart damage is multiplied by `combat.minecart.multiplier` (0.8 by default) and capped so the player stays at or above `min-health` (4.0, two hearts, by default). At or below `lethal-at-health` (8.0, four hearts, by default), minecarts deal full damage and can kill. The rider of a minecart counts as the attacker. A player who hits someone with an arrow or minecart sees the victim's remaining health in their chat only.
 
 **Maces.** When `mace.block-enchants` is on, maces can't be enchanted at an enchanting table or anvil. `/hamsmp mace refresh` strips enchantments from maces held by online players and from dropped items in loaded worlds. Mace damage is capped so the player stays at or above `min-health` (6.0, three hearts). At or below `lethal-at-health` (10.0, five hearts), maces deal full damage and can kill. After a mace hit, the mace is on cooldown for `cooldown-seconds` (180 by default). During the cooldown, mace hits do no damage. `/hamsmp mace cooldown reset <player>` clears a player's cooldown. Cooldowns are not saved, so a restart clears them.
 
