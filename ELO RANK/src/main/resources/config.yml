@@ -9,9 +9,9 @@ spears:
   diamond:   {capacity: 1, charge-cooldown-seconds: 100}
   netherite: {capacity: 1, charge-cooldown-seconds: 99}
   # Containers whose contents are skipped when finding the longest recharge.
-  # Matches a whole material name, or any name ending in it (SHULKER_BOX covers every colour).
-  # Ender chest storage is never scanned, because it is not part of the inventory.
-  excluded-containers: [SHULKER_BOX]
+  # Bundles and shulker boxes are checked. Ender chest storage is never checked, because it is not part of the inventory.
+  # Matches a whole material name, or any name ending in it.
+  excluded-containers: [ENDER_CHEST]
 
 shield-stuns:
   enabled: true
