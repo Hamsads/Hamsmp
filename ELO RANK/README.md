@@ -58,6 +58,24 @@ For the holder’s own beneficial splash potions, a direct splash changes a 3:00
 
 The egg can move between player inventory slots and can be dropped for another player. It cannot be packed into storage or collected by a hopper. The signed egg can be placed as a block. Breaking the placed egg, in either game mode, returns it to whoever breaks it. Admins can run `/hamsmp egg purge` to delete every egg, or `/hamsmp egg restore <player>` to delete every egg and give one to that player. Void recovery defaults to the primary Overworld spawn. To set a destination, set `dragon-egg.recovery.world` to the loaded world name, set `use-world-spawn` to `false`, and set `x`, `y` and `z` to a safe landing position in that world. The `void-depth` setting controls how far below the world's minimum build height the egg can fall before recovery. If the server removes the egg in the void first, it returns at that point.
 
+## Configuration
+
+Each feature has its own file in `plugins/Hamsmp`, created on first start:
+
+- `spears.yml`: Lunge capacities, recharge times, and excluded containers.
+- `egg.yml`: dragon egg effects by dimension, and where a void-fallen egg returns.
+- `shield.yml`: shield stuns on or off.
+- `combat.yml`: minecart damage limits and hit feedback.
+- `mace.yml`: mace enchanting block, cooldown, and damage limits.
+
+Run `/hamsmp reload` after editing a file by hand.
+
+## Combat
+
+**Minecarts.** Minecart damage is multiplied by `combat.minecart.multiplier` (0.8 by default) and capped so the player stays at or above `min-health` (2.0 by default). At or below `lethal-at-health` (6.0 by default), minecarts deal full damage and can kill. The rider of a minecart counts as the attacker. A player who hits someone with an arrow or minecart sees the victim's remaining health in their chat only.
+
+**Maces.** When `mace.block-enchants` is on, maces can't be enchanted at an enchanting table or anvil. `/hamsmp mace refresh` strips enchantments from maces held by online players and from dropped items in loaded worlds. Mace damage is capped so the player stays at or above `min-health` (6.0, three hearts). At or below `lethal-at-health` (10.0, five hearts), maces deal full damage and can kill. After a mace hit, the mace is on cooldown for `cooldown-seconds` (180 by default). During the cooldown, mace hits do no damage. `/hamsmp mace cooldown reset <player>` clears a player's cooldown. Cooldowns are not saved, so a restart clears them.
+
 ## Build from source
 
 Install JDK 25, open a terminal in `ELO RANK` and run `./mvnw clean package`. On Windows, run `mvnw.cmd clean package`. The plugin JAR is written to `target/Hamsmp-1.1.0.jar`.
