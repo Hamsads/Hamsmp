@@ -37,6 +37,11 @@ public final class Hamsmp extends JavaPlugin {
     @Override
     public void onEnable() {
         settings = new Settings(this);
+        // Create every settings file now, so each one is visible in the folder from the start.
+        settings.get("spears.yml");
+        settings.get("egg.yml");
+        settings.get("shield.yml");
+        settings.get("combat.yml");
         spears = new SpearCharges(this, settings);
         stuns = new ShieldStuns(this, settings);
         egg = new EggProtection(this, settings);
