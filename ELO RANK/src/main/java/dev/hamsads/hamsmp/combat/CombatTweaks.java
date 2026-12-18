@@ -1,6 +1,7 @@
 package dev.hamsads.hamsmp.combat;
 
 import dev.hamsads.hamsmp.config.Settings;
+import dev.hamsads.hamsmp.mace.MaceRules;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -60,6 +61,7 @@ public final class CombatTweaks implements Listener {
 
     private static Player attackerOf(Entity damager) {
         if (damager instanceof AbstractArrow arrow && arrow.getShooter() instanceof Player shooter) return shooter;
+        if (damager instanceof Player player && MaceRules.holdingMace(player)) return player;
         if (isMinecart(damager)) {
             for (Entity passenger : damager.getPassengers()) {
                 if (passenger instanceof Player rider) return rider;

@@ -2,12 +2,14 @@ package dev.hamsads.hamsmp.mace;
 
 import dev.hamsads.hamsmp.config.Settings;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Item;
@@ -21,14 +23,18 @@ import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
-/** Mace rules: optional enchanting block, capped and lethal damage, and a cooldown between hits. */
+/** Mace rules: optional enchanting block, capped and lethal damage, and a cooldown after each smash. */
 public final class MaceRules implements Listener {
     private static final String FILE = "mace.yml";
     private final JavaPlugin plugin;
     private final Settings settings;
-    // Tick at which each player's mace is ready again. Held in memory, so restarts clear it.
-    private final Map<UUID, Integer> readyAt = new HashMap<>();
+    // Cooldowns are held in memory, so restarts clear them.
+    private final Map<UUID, Cooldown> cooldowns = new HashMap<>();
+
+    /** readyAt is the tick the mace is ready; display refreshes the action bar; ready plays the ding. */
+    private record Cooldown(int readyAt, BukkitTask display, BukkitTask ready) {}
 
     public MaceRules(JavaPlugin plugin, Settings settings) {
         this.plugin = plugin;
@@ -53,13 +59,15 @@ public final class MaceRules implements Listener {
     public void maceDamage(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player attacker) || !holdingMace(attacker)) return;
         var config = settings.get(FILE);
-        int now = Bukkit.getCurrentTick();
-        Integer ready = readyAt.get(attacker.getUniqueId());
-        if (ready != null && now < ready) {
+        if (cooldowns.containsKey(attacker.getUniqueId())) {
+            // Mace hits are blocked until the cooldown ends. The action bar shows the time left.
             event.setCancelled(true);
-            int seconds = (int) Math.ceil((ready - now) / 20.0);
-            attacker.sendActionBar(Component.text("Mace recharging: " + seconds + "s", NamedTextColor.RED));
             return;
+        }
+        // Only a smash (a hit while falling) starts the cooldown. Normal hits do not.
+        if (event.getFinalDamage() > 0
+                && attacker.getFallDistance() >= config.getDouble("mace.smash-fall-distance", 1.5)) {
+            startCooldown(attacker, Math.max(0, config.getLong("mace.cooldown-seconds", 180)));
         }
         if (!(event.getEntity() instanceof Player victim)) return;
         double finalDamage = event.getFinalDamage();
@@ -73,16 +81,57 @@ public final class MaceRules implements Listener {
         event.setDamage(event.getDamage() * (capped / finalDamage));
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void startCooldown(EntityDamageByEntityEvent event) {
-        if (!(event.getDamager() instanceof Player attacker) || !holdingMace(attacker)) return;
-        if (event.getFinalDamage() <= 0) return;
-        long seconds = Math.max(0, settings.get(FILE).getLong("mace.cooldown-seconds", 180));
-        readyAt.put(attacker.getUniqueId(), Bukkit.getCurrentTick() + (int) (seconds * 20));
+    private void startCooldown(Player attacker, long seconds) {
+        UUID id = attacker.getUniqueId();
+        clear(id);
+        int ticks = (int) (seconds * 20);
+        int readyAt = Bukkit.getCurrentTick() + ticks;
+        attacker.setCooldown(Material.MACE, ticks);
+        BukkitTask display = Bukkit.getScheduler().runTaskTimer(plugin, () -> showCountdown(id), 0L, 5L);
+        BukkitTask ready = Bukkit.getScheduler().runTaskLater(plugin, () -> finish(id), ticks);
+        cooldowns.put(id, new Cooldown(readyAt, display, ready));
     }
 
+    private void showCountdown(UUID id) {
+        Cooldown cooldown = cooldowns.get(id);
+        Player player = Bukkit.getPlayer(id);
+        if (cooldown == null || player == null || !player.isOnline()) {
+            clear(id);
+            return;
+        }
+        if (holdingMace(player)) {
+            player.sendActionBar(Component.text(format(cooldown.readyAt() - Bukkit.getCurrentTick()), NamedTextColor.RED));
+        }
+    }
+
+    private void finish(UUID id) {
+        clear(id);
+        Player player = Bukkit.getPlayer(id);
+        if (player != null && player.isOnline()) {
+            player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
+        }
+    }
+
+    // Removes the cooldown, its tasks and the item overlay. Used when the cooldown ends or is reset.
+    private void clear(UUID id) {
+        Cooldown cooldown = cooldowns.remove(id);
+        if (cooldown != null) {
+            cooldown.display().cancel();
+            cooldown.ready().cancel();
+        }
+        Player player = Bukkit.getPlayer(id);
+        if (player != null) player.setCooldown(Material.MACE, 0);
+    }
+
+    /** Admin reset: clears the cooldown straight away. */
     public void resetCooldown(Player player) {
-        readyAt.remove(player.getUniqueId());
+        clear(player.getUniqueId());
+    }
+
+    /** Formats ticks as "Xm Ys", rounding seconds up. */
+    static String format(int ticks) {
+        int seconds = Math.max(0, (int) Math.ceil(ticks / 20.0));
+        return (seconds / 60) + "m " + (seconds % 60) + "s";
     }
 
     /** Strips enchantments from maces held by online players or lying in loaded worlds. Returns the count. */
@@ -114,13 +163,13 @@ public final class MaceRules implements Listener {
         return settings.get(FILE).getBoolean("mace.block-enchants", true);
     }
 
-    private static boolean holdingMace(Player player) {
+    public static boolean holdingMace(Player player) {
         return player.getInventory().getItemInMainHand().getType() == Material.MACE;
     }
 
     private static boolean strip(ItemStack item) {
         if (item == null || item.getType() != Material.MACE || item.getEnchantments().isEmpty()) return false;
-        for (Enchantment enchantment : java.util.List.copyOf(item.getEnchantments().keySet())) {
+        for (Enchantment enchantment : List.copyOf(item.getEnchantments().keySet())) {
             item.removeEnchantment(enchantment);
         }
         return true;

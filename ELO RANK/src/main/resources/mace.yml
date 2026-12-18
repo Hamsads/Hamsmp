@@ -2,8 +2,10 @@ mace:
   # When true, maces cannot be enchanted at an enchanting table or anvil.
   # Use /hamsmp mace refresh to strip enchantments from maces that already have them.
   block-enchants: true
-  # Time after a mace hit before the mace can hit again, in seconds (180 is 3 minutes).
+  # Time after a mace smash before the mace can hit again, in seconds (180 is 3 minutes).
   cooldown-seconds: 180
+  # A hit only starts the cooldown if the player fell at least this far (in blocks) before hitting. 1.5 is a smash.
+  smash-fall-distance: 1.5
   # Multiplies mace damage while the player is above the lethal threshold. 0.8 means 80 percent.
   multiplier: 0.8
   # Above the lethal threshold, maces cannot leave the player below this health (6.0 is three hearts).
