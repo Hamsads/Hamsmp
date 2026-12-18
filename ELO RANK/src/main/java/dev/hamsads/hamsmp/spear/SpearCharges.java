@@ -4,8 +4,10 @@ import io.papermc.paper.event.entity.EntityLungeEvent;
 import java.util.ArrayDeque;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -14,6 +16,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
+import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -22,6 +25,9 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.inventory.meta.BundleMeta;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -46,16 +52,16 @@ public final class SpearCharges implements Listener {
             lastTick = now;
         }
 
-        void equip(Rule next) {
+        void equip(Rule next, int interval) {
             rule = next;
             charges = Math.min(charges, next.capacity());
-            normalise();
+            normalise(interval);
         }
 
         // Drop timers for slots that no longer exist, then start timers for empty slots.
-        private void normalise() {
+        private void normalise(int interval) {
             while (charges + timers.size() > rule.capacity()) timers.removeLast();
-            while (charges + timers.size() < rule.capacity()) timers.addLast(rule.interval());
+            while (charges + timers.size() < rule.capacity()) timers.addLast(interval);
         }
 
         int nextChargeTicks() {
@@ -83,9 +89,9 @@ public final class SpearCharges implements Listener {
             return restored;
         }
 
-        void spend() {
+        void spend(int interval) {
             charges--;
-            timers.addLast(rule.interval());
+            timers.addLast(interval);
         }
 
         // Layout: capacity, interval, charges, unused (0), then one timer per missing charge.
@@ -110,12 +116,15 @@ public final class SpearCharges implements Listener {
                 if (data[index] < 1) return null;
                 pool.timers.addLast(data[index]);
             }
-            pool.normalise();
+            pool.normalise(data[1]);
             return pool;
         }
     }
 
-    private final Map<Material, Rule> rules = new EnumMap<>(Material.class);
+    private static final int MAX_CONTAINER_DEPTH = 4;
+
+    private Map<Material, Rule> rules;
+    private Set<String> excludedContainers;
     private final Map<UUID, Pool> pools = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
     private final JavaPlugin plugin;
@@ -125,23 +134,53 @@ public final class SpearCharges implements Listener {
     public SpearCharges(JavaPlugin plugin) {
         this.plugin = plugin;
         stateKey = new NamespacedKey(plugin, "player_spear_pool");
-        configure(Material.WOODEN_SPEAR, "wooden", 1, 180);
-        configure(Material.STONE_SPEAR, "stone", 1, 150);
-        configure(Material.COPPER_SPEAR, "copper", 1, 120);
-        configure(Material.IRON_SPEAR, "iron", 1, 120);
-        configure(Material.GOLDEN_SPEAR, "golden", 1, 90);
-        configure(Material.DIAMOND_SPEAR, "diamond", 1, 100);
-        configure(Material.NETHERITE_SPEAR, "netherite", 1, 99);
+        rules = readRules();
+        excludedContainers = readExcludedContainers();
     }
 
-    private void configure(Material material, String name, int defaultCapacity, int defaultSeconds) {
+    // Keeps the current settings if the config is invalid.
+    public void reload() {
+        rules = readRules();
+        excludedContainers = readExcludedContainers();
+    }
+
+    private Map<Material, Rule> readRules() {
+        Map<Material, Rule> loaded = new EnumMap<>(Material.class);
+        readSpear(loaded, Material.WOODEN_SPEAR, "wooden", 180);
+        readSpear(loaded, Material.STONE_SPEAR, "stone", 150);
+        readSpear(loaded, Material.COPPER_SPEAR, "copper", 120);
+        readSpear(loaded, Material.IRON_SPEAR, "iron", 120);
+        readSpear(loaded, Material.GOLDEN_SPEAR, "golden", 90);
+        readSpear(loaded, Material.DIAMOND_SPEAR, "diamond", 100);
+        readSpear(loaded, Material.NETHERITE_SPEAR, "netherite", 99);
+        return loaded;
+    }
+
+    private void readSpear(Map<Material, Rule> target, Material material, String name, int defaultSeconds) {
         String path = "spears." + name + ".";
-        int capacity = plugin.getConfig().getInt(path + "capacity", defaultCapacity);
+        int capacity = plugin.getConfig().getInt(path + "capacity", 1);
         int seconds = plugin.getConfig().getInt(path + "charge-cooldown-seconds", defaultSeconds);
         if (capacity <= 0 || seconds <= 0 || seconds > Integer.MAX_VALUE / 20) {
             throw new IllegalArgumentException("Invalid capacity or cooldown for " + path + " in config.yml");
         }
-        rules.put(material, new Rule(capacity, seconds * 20));
+        target.put(material, new Rule(capacity, seconds * 20));
+    }
+
+    private Set<String> readExcludedContainers() {
+        Set<String> names = new HashSet<>();
+        for (String name : plugin.getConfig().getStringList("spears.excluded-containers")) {
+            names.add(name.trim().toUpperCase(java.util.Locale.ROOT));
+        }
+        return names;
+    }
+
+    // Matches a whole material name, or one that ends with it (SHULKER_BOX matches every colour).
+    private boolean excluded(Material material) {
+        String name = material.name();
+        for (String entry : excludedContainers) {
+            if (name.equals(entry) || name.endsWith("_" + entry)) return true;
+        }
+        return false;
     }
 
     public void start() {
@@ -172,6 +211,30 @@ public final class SpearCharges implements Listener {
     private Rule ruleFor(ItemStack item) {
         Rule rule = rules.get(item.getType());
         return rule != null && item.containsEnchantment(Enchantment.LUNGE) ? rule : null;
+    }
+
+    // Longest recharge among every lunge spear the player carries, including inside containers.
+    private int longestInterval(Player player, Rule held) {
+        int longest = held.interval();
+        for (ItemStack item : player.getInventory().getContents()) {
+            longest = Math.max(longest, longestIn(item, 0));
+        }
+        return longest;
+    }
+
+    private int longestIn(ItemStack item, int depth) {
+        if (item == null || item.getType().isAir()) return 0;
+        int best = 0;
+        Rule rule = ruleFor(item);
+        if (rule != null) best = rule.interval();
+        if (depth >= MAX_CONTAINER_DEPTH || excluded(item.getType())) return best;
+        ItemMeta meta = item.getItemMeta();
+        if (meta instanceof BundleMeta bundle) {
+            for (ItemStack child : bundle.getItems()) best = Math.max(best, longestIn(child, depth + 1));
+        } else if (meta instanceof BlockStateMeta blockMeta && blockMeta.getBlockState() instanceof Container container) {
+            for (ItemStack child : container.getInventory().getContents()) best = Math.max(best, longestIn(child, depth + 1));
+        }
+        return best;
     }
 
     private Rule heldRule(Player player) {
@@ -214,7 +277,7 @@ public final class SpearCharges implements Listener {
             player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
         }
         boolean changedTier = held != null && !held.equals(pool.rule);
-        if (changedTier) pool.equip(held);
+        if (changedTier) pool.equip(held, longestInterval(player, held));
         if (counting || changedTier) save(player, pool);
         return pool;
     }
@@ -255,7 +318,7 @@ public final class SpearCharges implements Listener {
         Player player = (Player) event.getEntity();
         Pool pool = update(player, rule, Bukkit.getCurrentTick());
         if (pool.charges > 0) {
-            pool.spend();
+            pool.spend(longestInterval(player, rule));
             save(player, pool);
             display(player, pool);
         }

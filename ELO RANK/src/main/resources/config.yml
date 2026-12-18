@@ -8,6 +8,13 @@ spears:
   golden:    {capacity: 1, charge-cooldown-seconds: 90}
   diamond:   {capacity: 1, charge-cooldown-seconds: 100}
   netherite: {capacity: 1, charge-cooldown-seconds: 99}
+  # Containers whose contents are skipped when finding the longest recharge.
+  # Matches a whole material name, or any name ending in it (SHULKER_BOX covers every colour).
+  # Ender chest storage is never scanned, because it is not part of the inventory.
+  excluded-containers: [SHULKER_BOX]
+
+shield-stuns:
+  enabled: true
 
 dragon-egg:
   effects:

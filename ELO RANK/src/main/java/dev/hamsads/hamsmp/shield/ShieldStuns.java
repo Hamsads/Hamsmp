@@ -21,7 +21,7 @@ public final class ShieldStuns implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onShieldDisabled(PlayerShieldDisableEvent event) {
-        if (event.getCooldown() == 0) {
+        if (event.getCooldown() == 0 || !plugin.getConfig().getBoolean("shield-stuns.enabled", true)) {
             return;
         }
         Player player = event.getPlayer();

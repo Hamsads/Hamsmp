@@ -129,10 +129,44 @@ public final class Hamsmp extends JavaPlugin {
                             return Command.SINGLE_SUCCESS;
                         })));
 
+        var shieldCommand = Commands.literal("shield")
+                .then(Commands.literal("on").executes(context ->
+                        setShieldStuns(context.getSource().getSender(), true)))
+                .then(Commands.literal("off").executes(context ->
+                        setShieldStuns(context.getSource().getSender(), false)));
+
+        var reloadCommand = Commands.literal("reload").executes(context -> {
+            reloadPlugin(context.getSource().getSender());
+            return Command.SINGLE_SUCCESS;
+        });
+
         return Commands.literal("hamsmp")
                 .requires(source -> source.getSender().hasPermission("hamsmp.admin"))
                 .then(eggCommand)
-                .then(lungeCommand);
+                .then(lungeCommand)
+                .then(shieldCommand)
+                .then(reloadCommand);
+    }
+
+    private int setShieldStuns(CommandSender sender, boolean enabled) {
+        getConfig().set("shield-stuns.enabled", enabled);
+        saveConfig();
+        sender.sendMessage(Component.text("Shield stuns are now " + (enabled ? "on" : "off") + ".",
+                NamedTextColor.GREEN));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private void reloadPlugin(CommandSender sender) {
+        reloadConfig();
+        try {
+            spears.reload();
+        } catch (IllegalArgumentException error) {
+            sender.sendMessage(Component.text("Config error, Lunge settings were not changed: "
+                    + error.getMessage(), NamedTextColor.RED));
+            return;
+        }
+        effects.refreshAll();
+        sender.sendMessage(Component.text("Hamsmp config reloaded.", NamedTextColor.GREEN));
     }
 
     @Override
