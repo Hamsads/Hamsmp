@@ -59,14 +59,14 @@ public final class MaceRules implements Listener {
     public void maceDamage(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player attacker) || !holdingMace(attacker)) return;
         var config = settings.get(FILE);
-        if (cooldowns.containsKey(attacker.getUniqueId())) {
-            // Mace hits are blocked until the cooldown ends. The action bar shows the time left.
+        boolean smash = attacker.getFallDistance() >= config.getDouble("mace.smash-fall-distance", 1.5);
+        if (smash && cooldowns.containsKey(attacker.getUniqueId())) {
+            // Smashes do no damage until the cooldown ends. The action bar shows the time left.
             event.setCancelled(true);
             return;
         }
         // Only a smash (a hit while falling) starts the cooldown. Normal hits do not.
-        if (event.getFinalDamage() > 0
-                && attacker.getFallDistance() >= config.getDouble("mace.smash-fall-distance", 1.5)) {
+        if (smash && event.getFinalDamage() > 0) {
             startCooldown(attacker, Math.max(0, config.getLong("mace.cooldown-seconds", 180)));
         }
         if (!(event.getEntity() instanceof Player victim)) return;
