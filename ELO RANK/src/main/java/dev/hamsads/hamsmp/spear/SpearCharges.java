@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp.spear;
 
+import dev.hamsads.hamsmp.config.Settings;
 import io.papermc.paper.event.entity.EntityLungeEvent;
 import java.util.ArrayDeque;
 import java.util.EnumMap;
@@ -131,11 +132,13 @@ public final class SpearCharges implements Listener {
     private final Map<UUID, Rule> heldRuleSeen = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
     private final JavaPlugin plugin;
+    private final Settings settings;
     private final NamespacedKey stateKey;
     private BukkitTask task;
 
-    public SpearCharges(JavaPlugin plugin) {
+    public SpearCharges(JavaPlugin plugin, Settings settings) {
         this.plugin = plugin;
+        this.settings = settings;
         stateKey = new NamespacedKey(plugin, "player_spear_pool");
         rules = readRules();
         excludedContainers = readExcludedContainers();
@@ -163,8 +166,8 @@ public final class SpearCharges implements Listener {
     private void readSpear(Map<Material, Rule> target, Material material, String name, int defaultSeconds,
                            TextColor color, boolean fadeIn) {
         String path = "spears." + name + ".";
-        int capacity = plugin.getConfig().getInt(path + "capacity", 1);
-        int seconds = plugin.getConfig().getInt(path + "charge-cooldown-seconds", defaultSeconds);
+        int capacity = settings.get("spears.yml").getInt(path + "capacity", 1);
+        int seconds = settings.get("spears.yml").getInt(path + "charge-cooldown-seconds", defaultSeconds);
         if (capacity <= 0 || seconds <= 0 || seconds > Integer.MAX_VALUE / 20) {
             throw new IllegalArgumentException("Invalid capacity or cooldown for " + path + " in config.yml");
         }
@@ -173,8 +176,8 @@ public final class SpearCharges implements Listener {
 
     private Set<String> readExcludedContainers() {
         // Ender chest is the default when the key is missing; bundles and shulker boxes are checked.
-        List<String> configured = plugin.getConfig().contains("spears.excluded-containers")
-                ? plugin.getConfig().getStringList("spears.excluded-containers")
+        List<String> configured = settings.get("spears.yml").contains("spears.excluded-containers")
+                ? settings.get("spears.yml").getStringList("spears.excluded-containers")
                 : List.of("ENDER_CHEST");
         Set<String> names = new HashSet<>();
         for (String name : configured) {

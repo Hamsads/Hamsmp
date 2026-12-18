@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp.combat;
 
+import dev.hamsads.hamsmp.config.Settings;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -14,10 +15,13 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 /** Limits minecart damage and tells the player who landed a hit how much health the victim has left. */
 public final class CombatTweaks implements Listener {
+    private static final String FILE = "combat.yml";
     private final JavaPlugin plugin;
+    private final Settings settings;
 
-    public CombatTweaks(JavaPlugin plugin) {
+    public CombatTweaks(JavaPlugin plugin, Settings settings) {
         this.plugin = plugin;
+        this.settings = settings;
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -25,9 +29,12 @@ public final class CombatTweaks implements Listener {
         if (!(event.getEntity() instanceof Player victim) || !isMinecart(event.getDamager())) return;
         double finalDamage = event.getFinalDamage();
         if (finalDamage <= 0) return;
-        double multiplier = Math.max(0, plugin.getConfig().getDouble("combat.minecart.multiplier", 0.8));
-        double minHealth = Math.max(0, plugin.getConfig().getDouble("combat.minecart.min-health", 2.0));
-        // The cap is the health the victim can lose without going below the minimum.
+        var config = settings.get(FILE);
+        // At or below the lethal threshold the minecart deals full damage and can kill.
+        if (victim.getHealth() <= config.getDouble("combat.minecart.lethal-at-health", 2.0)) return;
+        double multiplier = Math.max(0, config.getDouble("combat.minecart.multiplier", 0.8));
+        double minHealth = Math.max(0, config.getDouble("combat.minecart.min-health", 2.0));
+        // Above the threshold, the damage is capped so the player is left on at least min-health.
         double allowed = Math.max(0, victim.getHealth() - minHealth);
         double capped = Math.min(finalDamage * multiplier, allowed);
         // Scale the base damage so armour and other modifiers still apply to the capped amount.
@@ -37,7 +44,7 @@ public final class CombatTweaks implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void hitFeedback(EntityDamageByEntityEvent event) {
         if (!(event.getEntity() instanceof Player victim)) return;
-        if (!plugin.getConfig().getBoolean("combat.hit-feedback.enabled", true)) return;
+        if (!settings.get(FILE).getBoolean("combat.hit-feedback.enabled", true)) return;
         Player attacker = attackerOf(event.getDamager());
         if (attacker == null || attacker.equals(victim)) return;
         // Health is read on the next tick, once the damage has been applied.

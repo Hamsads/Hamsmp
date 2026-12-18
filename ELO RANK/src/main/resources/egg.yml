@@ -1,0 +1,16 @@
+# Dragon egg settings: the effects it grants by dimension, and where a void-fallen egg returns.
+dragon-egg:
+  effects:
+    invisibility: {overworld: true, nether: true, end: true}
+    glowing: {overworld: false, nether: true, end: true}
+  recovery:
+    # Recover the egg this many blocks below its world's minimum build height.
+    # If the server removes it in the void first, recover it at that point.
+    void-depth: 60
+    # Leave world empty to use the primary Overworld.
+    world: ''
+    # When false, the egg returns to x/y/z in the selected world.
+    use-world-spawn: true
+    x: 0.5
+    y: 80
+    z: 0.5

@@ -1,0 +1,3 @@
+# Shield stuns: when a shield is disabled by an axe, the next hit can land and deal damage.
+shield-stuns:
+  enabled: true

@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp.shield;
 
+import dev.hamsads.hamsmp.config.Settings;
 import io.papermc.paper.event.player.PlayerShieldDisableEvent;
 import java.util.HashMap;
 import java.util.Map;
@@ -12,16 +13,18 @@ import org.bukkit.plugin.Plugin;
 
 public final class ShieldStuns implements Listener {
     private final Plugin plugin;
+    private final Settings settings;
     private final Map<Player, Integer> originalMaximum = new HashMap<>();
     private boolean restoreScheduled;
 
-    public ShieldStuns(Plugin plugin) {
+    public ShieldStuns(Plugin plugin, Settings settings) {
         this.plugin = plugin;
+        this.settings = settings;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onShieldDisabled(PlayerShieldDisableEvent event) {
-        if (event.getCooldown() == 0 || !plugin.getConfig().getBoolean("shield-stuns.enabled", true)) {
+        if (event.getCooldown() == 0 || !settings.get("shield.yml").getBoolean("shield-stuns.enabled", true)) {
             return;
         }
         Player player = event.getPlayer();

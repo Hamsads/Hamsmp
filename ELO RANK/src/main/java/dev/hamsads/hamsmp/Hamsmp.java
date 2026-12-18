@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp;
 
+import dev.hamsads.hamsmp.config.Settings;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -26,6 +27,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class Hamsmp extends JavaPlugin {
     private static final String DISCORD = "https://discord.gg/PJWhDk2htC";
 
+    private Settings settings;
     private SpearCharges spears;
     private ShieldStuns stuns;
     private EggProtection egg;
@@ -34,12 +36,12 @@ public final class Hamsmp extends JavaPlugin {
 
     @Override
     public void onEnable() {
-        saveDefaultConfig();
-        spears = new SpearCharges(this);
-        stuns = new ShieldStuns(this);
-        egg = new EggProtection(this);
-        effects = new EggEffects(this, egg);
-        combat = new CombatTweaks(this);
+        settings = new Settings(this);
+        spears = new SpearCharges(this, settings);
+        stuns = new ShieldStuns(this, settings);
+        egg = new EggProtection(this, settings);
+        effects = new EggEffects(this, egg, settings);
+        combat = new CombatTweaks(this, settings);
         for (Listener listener : List.of(stuns, spears, egg, effects, combat)) {
             getServer().getPluginManager().registerEvents(listener, this);
         }
@@ -98,8 +100,7 @@ public final class Hamsmp extends JavaPlugin {
                 var dimensionCommand = Commands.literal(dimension);
                 for (String value : List.of("on", "off")) {
                     dimensionCommand.then(Commands.literal(value).executes(context -> {
-                        getConfig().set("dragon-egg.effects." + effect + "." + dimension, value.equals("on"));
-                        saveConfig();
+                        settings.set("egg.yml", "dragon-egg.effects." + effect + "." + dimension, value.equals("on"));
                         effects.refreshAll();
                         context.getSource().getSender().sendPlainMessage(
                                 "Dragon egg " + effect + " in the " + dimension + " is " + value + ".");
@@ -180,15 +181,14 @@ public final class Hamsmp extends JavaPlugin {
     }
 
     private int setShieldStuns(CommandSender sender, boolean enabled) {
-        getConfig().set("shield-stuns.enabled", enabled);
-        saveConfig();
+        settings.set("shield.yml", "shield-stuns.enabled", enabled);
         sender.sendMessage(Component.text("Shield stuns are now " + (enabled ? "on" : "off") + ".",
                 NamedTextColor.GREEN));
         return Command.SINGLE_SUCCESS;
     }
 
     private void reloadPlugin(CommandSender sender) {
-        reloadConfig();
+        settings.reload();
         try {
             spears.reload();
         } catch (IllegalArgumentException error) {

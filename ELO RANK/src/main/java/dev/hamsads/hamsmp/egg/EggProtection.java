@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp.egg;
 
+import dev.hamsads.hamsmp.config.Settings;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -76,6 +77,7 @@ import org.bukkit.util.Vector;
 /** Protects the portable egg through ordinary Paper inventory, item and block events. */
 public final class EggProtection implements Listener {
     private final JavaPlugin plugin;
+    private final Settings settings;
     private final NamespacedKey identityKey;
     private final NamespacedKey ownerKey;
     private final NamespacedKey firstNestKey;
@@ -92,8 +94,9 @@ public final class EggProtection implements Listener {
     private boolean auditRequested;
     private Location deathDrop;
 
-    public EggProtection(JavaPlugin plugin) {
+    public EggProtection(JavaPlugin plugin, Settings settings) {
         this.plugin = plugin;
+        this.settings = settings;
         identityKey = new NamespacedKey(plugin, "dragon_egg_identity");
         ownerKey = new NamespacedKey(plugin, "dragon_egg_owner");
         firstNestKey = new NamespacedKey(plugin, "dragon_egg_nest");
@@ -156,7 +159,7 @@ public final class EggProtection implements Listener {
     private void tick() {
         deathDrop = null;
         // Teleport the actual item before the native void discard, including cross-world returns.
-        int voidDepth = Math.max(0, plugin.getConfig().getInt("dragon-egg.recovery.void-depth", 60));
+        int voidDepth = Math.max(0, settings.get("egg.yml").getInt("dragon-egg.recovery.void-depth", 60));
         for (Item item : java.util.List.copyOf(drops.values())) {
             if (item.isValid() && item.getY() <= (double) item.getWorld().getMinHeight() - voidDepth) {
                 if (item.teleport(recoveryLocation())) {
@@ -176,7 +179,7 @@ public final class EggProtection implements Listener {
     }
 
     private Location recoveryLocation() {
-        FileConfiguration config = plugin.getConfig();
+        FileConfiguration config = settings.get("egg.yml");
         String section = "dragon-egg.recovery.";
         String name = config.getString(section + "world", "");
         World world = name == null || name.isBlank() ? primaryWorld : Bukkit.getWorld(name);

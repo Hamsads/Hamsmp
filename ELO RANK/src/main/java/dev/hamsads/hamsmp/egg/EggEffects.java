@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp.egg;
 
+import dev.hamsads.hamsmp.config.Settings;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
@@ -37,6 +38,7 @@ import org.bukkit.potion.PotionEffectType;
 
 public final class EggEffects implements Listener {
     private final JavaPlugin plugin;
+    private final Settings settings;
     private final EggProtection eggs;
     private final NamespacedKey thrower;
     private final NamespacedKey invisibility;
@@ -46,7 +48,8 @@ public final class EggEffects implements Listener {
     private final Map<UUID, Map<PotionEffectType, List<PotionEffect>>> incoming = new HashMap<>();
     private boolean changingOwnEffect;
 
-    public EggEffects(JavaPlugin plugin, EggProtection eggs) {
+    public EggEffects(JavaPlugin plugin, EggProtection eggs, Settings settings) {
+        this.settings = settings;
         this.plugin = plugin;
         this.eggs = eggs;
         thrower = new NamespacedKey(plugin, "egg_splash_thrower");
@@ -131,8 +134,8 @@ public final class EggEffects implements Listener {
             default -> "overworld";
         };
         String prefix = "dragon-egg.effects.";
-        boolean invisible = holder && plugin.getConfig().getBoolean(prefix + "invisibility." + dimension, true);
-        boolean glow = holder && plugin.getConfig().getBoolean(prefix + "glowing." + dimension, !dimension.equals("overworld"));
+        boolean invisible = holder && settings.get("egg.yml").getBoolean(prefix + "invisibility." + dimension, true);
+        boolean glow = holder && settings.get("egg.yml").getBoolean(prefix + "glowing." + dimension, !dimension.equals("overworld"));
         Map<PotionEffectType, List<PotionEffect>> replacements = incoming.remove(player.getUniqueId());
         changingOwnEffect = true;
         try {
