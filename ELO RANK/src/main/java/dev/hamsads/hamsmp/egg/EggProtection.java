@@ -1,7 +1,10 @@
 package dev.hamsads.hamsmp.egg;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import io.papermc.paper.event.block.DragonEggFormEvent;
@@ -26,6 +29,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
@@ -81,8 +85,8 @@ public final class EggProtection implements Listener {
     private World primaryWorld;
     private String identity;
     private String owner;
-    private String placed;
-    private boolean eggFalling;
+    private final Set<String> placed = new LinkedHashSet<>();
+    private final Set<UUID> fallingEggs = new HashSet<>();
     private BukkitTask task;
     private int ticks;
     private boolean auditRequested;
@@ -103,7 +107,8 @@ public final class EggProtection implements Listener {
                 .findFirst().orElse(Bukkit.getWorlds().getFirst());
         identity = primaryWorld.getPersistentDataContainer().get(identityKey, PersistentDataType.STRING);
         owner = primaryWorld.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
-        placed = primaryWorld.getPersistentDataContainer().get(placedKey, PersistentDataType.STRING);
+        String savedPlaced = primaryWorld.getPersistentDataContainer().get(placedKey, PersistentDataType.STRING);
+        if (savedPlaced != null) placed.addAll(java.util.List.of(savedPlaced.split(";")));
         if (primaryWorld.getPersistentDataContainer().has(recoveryItemKey, PersistentDataType.BYTE_ARRAY)) {
             recoverPending();
         }
@@ -290,9 +295,9 @@ public final class EggProtection implements Listener {
     public void spawn(ItemSpawnEvent event) {
         Item item = event.getEntity();
         if (!isEgg(item.getItemStack())) return;
-        if (eggFalling && identity != null && !signed(item.getItemStack())) {
+        if (!fallingEggs.isEmpty() && identity != null && !signed(item.getItemStack())) {
             // The egg dropped from its fall: it is the same egg, so it keeps its identity.
-            eggFalling = false;
+            fallingEggs.clear();
             item.setItemStack(signedEgg());
         }
         if (identity == null && item.getItemStack().getAmount() == 1) {
@@ -533,12 +538,12 @@ public final class EggProtection implements Listener {
     public void place(BlockPlaceEvent event) {
         if (!isEgg(event.getItemInHand())) return;
         // Only the signed egg can be placed, and only one placed egg is tracked at a time.
-        if (!signed(event.getItemInHand()) || placed != null) {
+        if (!signed(event.getItemInHand())) {
             event.setCancelled(true);
             return;
         }
-        placed = encode(event.getBlockPlaced().getLocation());
-        primaryWorld.getPersistentDataContainer().set(placedKey, PersistentDataType.STRING, placed);
+        placed.add(encode(event.getBlockPlaced().getLocation()));
+        savePlaced();
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -588,6 +593,12 @@ public final class EggProtection implements Listener {
     public int purge() {
         int removed = 0;
         for (World world : Bukkit.getWorlds()) {
+            for (FallingBlock falling : world.getEntitiesByClass(FallingBlock.class)) {
+                if (falling.getBlockData().getMaterial() == Material.DRAGON_EGG) {
+                    falling.remove();
+                    removed++;
+                }
+            }
             for (Item item : world.getEntitiesByClass(Item.class)) {
                 if (isEgg(item.getItemStack())) {
                     drops.remove(item.getUniqueId(), item);
@@ -609,19 +620,20 @@ public final class EggProtection implements Listener {
                 removed++;
             }
         }
-        if (placed != null) {
-            Location location = decode(placed);
+        for (String spot : placed) {
+            Location location = decode(spot);
             if (location != null && isEgg(location.getBlock())) {
                 location.getBlock().setType(Material.AIR);
                 removed++;
             }
         }
+        placed.clear();
+        fallingEggs.clear();
         // A new identity makes every older copy stale. Copies in unloaded chunks or offline inventories
         // are removed the next time they are seen.
         identity = UUID.randomUUID().toString();
         primaryWorld.getPersistentDataContainer().set(identityKey, PersistentDataType.STRING, identity);
         owner = null;
-        placed = null;
         var data = primaryWorld.getPersistentDataContainer();
         data.remove(ownerKey);
         data.remove(placedKey);
@@ -653,27 +665,40 @@ public final class EggProtection implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void fall(EntityChangeBlockEvent event) {
-        if (eggFalling && event.getEntity() instanceof FallingBlock && event.getTo() == Material.DRAGON_EGG) {
-            // The falling egg has come to rest as a block again, so it is placed again here.
-            eggFalling = false;
-            placed = encode(event.getBlock().getLocation());
-            primaryWorld.getPersistentDataContainer().set(placedKey, PersistentDataType.STRING, placed);
+        if (event.getEntity() instanceof FallingBlock falling && fallingEggs.contains(falling.getUniqueId())
+                && event.getTo() == Material.DRAGON_EGG) {
+            // The falling egg has come to rest as a block again, so it is tracked as placed here.
+            fallingEggs.remove(falling.getUniqueId());
+            placed.add(encode(event.getBlock().getLocation()));
+            savePlaced();
             return;
         }
         if (!isEgg(event.getBlock())) return;
-        if (isPlaced(event.getBlock()) && event.getEntity() instanceof FallingBlock) {
+        if (isPlaced(event.getBlock()) && event.getEntity() instanceof FallingBlock falling) {
             // A placed egg with nothing under it falls, and drops as the signed egg when it lands.
-            eggFalling = true;
-            Bukkit.getScheduler().runTaskLater(plugin, () -> eggFalling = false, 100L);
-            placed = null;
-            primaryWorld.getPersistentDataContainer().remove(placedKey);
+            fallingEggs.add(falling.getUniqueId());
+            Bukkit.getScheduler().runTaskLater(plugin, () -> fallingEggs.remove(falling.getUniqueId()), 100L);
+            placed.remove(encode(event.getBlock().getLocation()));
+            savePlaced();
             return;
         }
         event.setCancelled(true);
     }
 
     private boolean isPlaced(Block block) {
-        return placed != null && placed.equals(encode(block.getLocation()));
+        return placed.contains(encode(block.getLocation()));
+    }
+
+    private void savePlaced() {
+        var data = primaryWorld.getPersistentDataContainer();
+        if (placed.isEmpty()) data.remove(placedKey);
+        else data.set(placedKey, PersistentDataType.STRING, String.join(";", placed));
+    }
+
+    // A placed egg cannot be mined, so the crack animation never starts. It is only obtained by falling.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void mineEgg(BlockDamageEvent event) {
+        if (isPlaced(event.getBlock())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
