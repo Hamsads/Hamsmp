@@ -127,6 +127,7 @@ public final class SpearCharges implements Listener {
     private Set<String> excludedContainers;
     private final Map<UUID, Pool> pools = new HashMap<>();
     private final Map<UUID, Integer> rechargedUntil = new HashMap<>();
+    private final Map<UUID, Integer> heldSince = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
     private final JavaPlugin plugin;
     private final NamespacedKey stateKey;
@@ -154,7 +155,7 @@ public final class SpearCharges implements Listener {
         readSpear(loaded, Material.GOLDEN_SPEAR, "golden", 90, TextColor.color(0xFCDB3C));
         readSpear(loaded, Material.DIAMOND_SPEAR, "diamond", 100, TextColor.color(0x5DECF5));
         // Pure black would vanish on the action bar, so netherite uses a very dark grey.
-        readSpear(loaded, Material.NETHERITE_SPEAR, "netherite", 99, TextColor.color(0x4A4A4A));
+        readSpear(loaded, Material.NETHERITE_SPEAR, "netherite", 99, TextColor.color(0x9B4DCA));
         return loaded;
     }
 
@@ -197,13 +198,15 @@ public final class SpearCharges implements Listener {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 Rule held = heldRule(player);
                 Pool pool = update(player, held, now);
+                if (held == null) heldSince.remove(player.getUniqueId());
+                else heldSince.putIfAbsent(player.getUniqueId(), now);
                 Integer until = rechargedUntil.get(player.getUniqueId());
                 if (until != null && now < until) {
                     if (held != null) player.sendActionBar(Component.text("Spear Recharged", NamedTextColor.GREEN));
                 } else {
                     rechargedUntil.remove(player.getUniqueId());
                     // When no spear is held, the last action bar message is left to fade out on its own.
-                    if (held != null) display(player, pool);
+                    if (held != null) display(player, pool, now);
                 }
             }
         }, 1, 5);
@@ -298,12 +301,31 @@ public final class SpearCharges implements Listener {
         return pool;
     }
 
-    private void display(Player player, Pool pool) {
+    private void display(Player player, Pool pool, int now) {
         String message = "Charge: " + pool.charges + "/" + pool.rule.capacity();
         if (pool.charges < pool.rule.capacity()) {
             message += "  •  Next charge in " + Math.ceilDiv(pool.nextChargeTicks(), 20) + "s";
         }
-        player.sendActionBar(Component.text(message, pool.rule.color()));
+        player.sendActionBar(Component.text(message, fadedColour(player, pool.rule, now)));
+    }
+
+    // Fades the spear colour in from dark over the first second after the spear is taken out.
+    private TextColor fadedColour(Player player, Rule rule, int now) {
+        Integer since = heldSince.get(player.getUniqueId());
+        if (since == null) return rule.color();
+        float progress = Math.min(1f, Math.max(0f, (now - since) / 20f));
+        int target = rule.color().value();
+        int dark = 0x202020;
+        int r = channel(dark, target, 16, progress);
+        int g = channel(dark, target, 8, progress);
+        int b = channel(dark, target, 0, progress);
+        return TextColor.color((r << 16) | (g << 8) | b);
+    }
+
+    private static int channel(int from, int to, int shift, float progress) {
+        int a = (from >> shift) & 0xFF;
+        int b = (to >> shift) & 0xFF;
+        return Math.round(a + (b - a) * progress);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -325,7 +347,7 @@ public final class SpearCharges implements Listener {
         if (pool.charges == 0) {
             event.setCancelled(true);
             player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
-            display(player, pool);
+            display(player, pool, Bukkit.getCurrentTick());
         }
     }
 
@@ -338,7 +360,7 @@ public final class SpearCharges implements Listener {
         if (pool.charges > 0) {
             pool.spend(longestInterval(player, rule));
             save(player, pool);
-            display(player, pool);
+            display(player, pool, Bukkit.getCurrentTick());
         }
     }
 
