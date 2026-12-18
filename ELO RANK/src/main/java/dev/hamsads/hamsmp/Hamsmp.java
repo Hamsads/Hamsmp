@@ -108,6 +108,34 @@ public final class Hamsmp extends JavaPlugin {
             eggCommand.then(effectCommand);
         }
 
+        eggCommand.then(Commands.literal("purge").executes(context -> {
+            int removed = egg.purge();
+            context.getSource().getSender().sendMessage(Component.text(
+                    "Removed " + removed + " dragon egg(s). Use /hamsmp egg restore <player> to give a new one.",
+                    NamedTextColor.GREEN));
+            return Command.SINGLE_SUCCESS;
+        }));
+        eggCommand.then(Commands.literal("restore").then(Commands.argument("player", StringArgumentType.word())
+                .suggests((context, builder) -> {
+                    for (Player player : Bukkit.getOnlinePlayers()) {
+                        builder.suggest(player.getName());
+                    }
+                    return builder.buildFuture();
+                })
+                .executes(context -> {
+                    CommandSender sender = context.getSource().getSender();
+                    Player target = Bukkit.getPlayerExact(StringArgumentType.getString(context, "player"));
+                    if (target == null) {
+                        sender.sendMessage(Component.text("That player is not online.", NamedTextColor.RED));
+                        return 0;
+                    }
+                    int removed = egg.purge();
+                    egg.restore(target);
+                    sender.sendMessage(Component.text("Removed " + removed + " dragon egg(s) and gave one to "
+                            + target.getName() + ".", NamedTextColor.GREEN));
+                    return Command.SINGLE_SUCCESS;
+                })));
+
         var lungeCommand = Commands.literal("lunge").then(Commands.literal("reset")
                 .then(Commands.argument("player", StringArgumentType.word())
                         .suggests((context, builder) -> {
