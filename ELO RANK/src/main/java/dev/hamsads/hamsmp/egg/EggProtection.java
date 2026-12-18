@@ -17,6 +17,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Shelf;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -81,6 +82,7 @@ public final class EggProtection implements Listener {
     private String identity;
     private String owner;
     private String placed;
+    private boolean eggFalling;
     private BukkitTask task;
     private int ticks;
     private boolean auditRequested;
@@ -288,6 +290,11 @@ public final class EggProtection implements Listener {
     public void spawn(ItemSpawnEvent event) {
         Item item = event.getEntity();
         if (!isEgg(item.getItemStack())) return;
+        if (eggFalling && identity != null && !signed(item.getItemStack())) {
+            // The egg dropped from its fall: it is the same egg, so it keeps its identity.
+            eggFalling = false;
+            item.setItemStack(signedEgg());
+        }
         if (identity == null && item.getItemStack().getAmount() == 1) {
             Audit first = new Audit();
             item.setItemStack(first.keep(item.getItemStack(), item.getUniqueId()));
@@ -463,7 +470,9 @@ public final class EggProtection implements Listener {
         if (isEgg(block) && event.getHand() == EquipmentSlot.HAND
                 && event.useInteractedBlock() != Event.Result.DENY) {
             event.setCancelled(true);
-            if (event.getPlayer().getGameMode() == GameMode.SURVIVAL) event.getPlayer().breakBlock(block);
+            if (event.getPlayer().getGameMode() == GameMode.SURVIVAL && !isPlaced(block)) {
+                event.getPlayer().breakBlock(block);
+            }
         } else if (block.getType() == Material.DECORATED_POT && isEgg(event.getItem())) {
             event.setCancelled(true);
         } else if (event.getHand() == EquipmentSlot.HAND && block.getBlockData() instanceof Shelf shelf
@@ -536,17 +545,9 @@ public final class EggProtection implements Listener {
     public void breakEgg(BlockBreakEvent event) {
         Block block = event.getBlock();
         if (!isEgg(block)) return;
-        if (placed != null && placed.equals(encode(block.getLocation()))) {
-            // The placed egg returns to whoever breaks it, in either game mode.
-            event.setDropItems(false);
-            placed = null;
-            primaryWorld.getPersistentDataContainer().remove(placedKey);
-            Player player = event.getPlayer();
-            Location spot = block.getLocation().add(0.5, 0.5, 0.5);
-            for (ItemStack rest : player.getInventory().addItem(signedEgg()).values()) {
-                spot.getWorld().dropItemNaturally(spot, rest);
-            }
-            setOwner(player.getUniqueId());
+        // A placed egg cannot be broken directly. It is only obtained by letting it fall.
+        if (isPlaced(block)) {
+            event.setCancelled(true);
             return;
         }
         if (identity != null || event.getPlayer().getGameMode() == GameMode.CREATIVE) {
@@ -652,7 +653,27 @@ public final class EggProtection implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void fall(EntityChangeBlockEvent event) {
-        if (isEgg(event.getBlock())) event.setCancelled(true);
+        if (eggFalling && event.getEntity() instanceof FallingBlock && event.getTo() == Material.DRAGON_EGG) {
+            // The falling egg has come to rest as a block again, so it is placed again here.
+            eggFalling = false;
+            placed = encode(event.getBlock().getLocation());
+            primaryWorld.getPersistentDataContainer().set(placedKey, PersistentDataType.STRING, placed);
+            return;
+        }
+        if (!isEgg(event.getBlock())) return;
+        if (isPlaced(event.getBlock()) && event.getEntity() instanceof FallingBlock) {
+            // A placed egg with nothing under it falls, and drops as the signed egg when it lands.
+            eggFalling = true;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> eggFalling = false, 100L);
+            placed = null;
+            primaryWorld.getPersistentDataContainer().remove(placedKey);
+            return;
+        }
+        event.setCancelled(true);
+    }
+
+    private boolean isPlaced(Block block) {
+        return placed != null && placed.equals(encode(block.getLocation()));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

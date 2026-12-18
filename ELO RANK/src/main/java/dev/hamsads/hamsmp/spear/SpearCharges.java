@@ -126,6 +126,7 @@ public final class SpearCharges implements Listener {
     private Map<Material, Rule> rules;
     private Set<String> excludedContainers;
     private final Map<UUID, Pool> pools = new HashMap<>();
+    private final Map<UUID, Integer> rechargedUntil = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
     private final JavaPlugin plugin;
     private final NamespacedKey stateKey;
@@ -190,8 +191,14 @@ public final class SpearCharges implements Listener {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 Rule held = heldRule(player);
                 Pool pool = update(player, held, now);
-                // When no spear is held, the last action bar message is left to fade out on its own.
-                if (held != null) display(player, pool);
+                Integer until = rechargedUntil.get(player.getUniqueId());
+                if (until != null && now < until) {
+                    if (held != null) player.sendActionBar(Component.text("Spear Recharged", NamedTextColor.GREEN));
+                } else {
+                    rechargedUntil.remove(player.getUniqueId());
+                    // When no spear is held, the last action bar message is left to fade out on its own.
+                    if (held != null) display(player, pool);
+                }
             }
         }, 1, 5);
     }
@@ -206,6 +213,9 @@ public final class SpearCharges implements Listener {
     public void reset(Player player) {
         pools.remove(player.getUniqueId());
         player.getPersistentDataContainer().remove(stateKey);
+        rechargedUntil.put(player.getUniqueId(), Bukkit.getCurrentTick() + 60);
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
+        player.sendActionBar(Component.text("Spear Recharged", NamedTextColor.GREEN));
     }
 
     private Rule ruleFor(ItemStack item) {
