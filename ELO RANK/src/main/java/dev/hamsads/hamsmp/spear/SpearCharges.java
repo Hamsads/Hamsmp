@@ -128,6 +128,7 @@ public final class SpearCharges implements Listener {
     private final Map<UUID, Pool> pools = new HashMap<>();
     private final Map<UUID, Integer> rechargedUntil = new HashMap<>();
     private final Map<UUID, Integer> heldSince = new HashMap<>();
+    private final Map<UUID, Rule> heldRuleSeen = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
     private final JavaPlugin plugin;
     private final NamespacedKey stateKey;
@@ -198,8 +199,14 @@ public final class SpearCharges implements Listener {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 Rule held = heldRule(player);
                 Pool pool = update(player, held, now);
-                if (held == null) heldSince.remove(player.getUniqueId());
-                else heldSince.putIfAbsent(player.getUniqueId(), now);
+                // A new spear type starts its own fade, including when switching straight from another spear.
+                if (held == null) {
+                    heldSince.remove(player.getUniqueId());
+                    heldRuleSeen.remove(player.getUniqueId());
+                } else if (!held.equals(heldRuleSeen.get(player.getUniqueId()))) {
+                    heldRuleSeen.put(player.getUniqueId(), held);
+                    heldSince.put(player.getUniqueId(), now);
+                }
                 Integer until = rechargedUntil.get(player.getUniqueId());
                 if (until != null && now < until) {
                     if (held != null) player.sendActionBar(Component.text("Spear Recharged", NamedTextColor.GREEN));
