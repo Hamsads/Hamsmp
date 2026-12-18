@@ -31,3 +31,13 @@ dragon-egg:
     x: 0.5
     y: 80
     z: 0.5
+
+combat:
+  minecart:
+    # Multiplies minecart damage. 0.8 means 80 percent of the normal damage.
+    multiplier: 0.8
+    # The lowest health a player can be left on by minecart damage, in HP (2.0 is one heart).
+    min-health: 2.0
+  hit-feedback:
+    # Shows the victim's remaining health to the player who hit them with an arrow or minecart.
+    enabled: true

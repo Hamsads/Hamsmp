@@ -3,6 +3,7 @@ package dev.hamsads.hamsmp;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import dev.hamsads.hamsmp.combat.CombatTweaks;
 import dev.hamsads.hamsmp.egg.EggEffects;
 import dev.hamsads.hamsmp.egg.EggProtection;
 import dev.hamsads.hamsmp.shield.ShieldStuns;
@@ -29,6 +30,7 @@ public final class Hamsmp extends JavaPlugin {
     private ShieldStuns stuns;
     private EggProtection egg;
     private EggEffects effects;
+    private CombatTweaks combat;
 
     @Override
     public void onEnable() {
@@ -37,7 +39,8 @@ public final class Hamsmp extends JavaPlugin {
         stuns = new ShieldStuns(this);
         egg = new EggProtection(this);
         effects = new EggEffects(this, egg);
-        for (Listener listener : List.of(stuns, spears, egg, effects)) {
+        combat = new CombatTweaks(this);
+        for (Listener listener : List.of(stuns, spears, egg, effects, combat)) {
             getServer().getPluginManager().registerEvents(listener, this);
         }
         egg.start();
