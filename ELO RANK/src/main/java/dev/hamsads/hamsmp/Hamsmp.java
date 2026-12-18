@@ -82,6 +82,7 @@ public final class Hamsmp extends JavaPlugin {
         sender.sendMessage(Component.text("Discord: ", NamedTextColor.DARK_PURPLE)
                 .append(Component.text("discord.gg/PJWhDk2htC", NamedTextColor.BLUE, TextDecoration.UNDERLINED)
                         .clickEvent(ClickEvent.openUrl(DISCORD))));
+        sender.sendMessage(Component.empty());
         sender.sendMessage(Component.text("Welcome to the official Hamsmp Plugin!", NamedTextColor.GRAY));
         return Command.SINGLE_SUCCESS;
     }
