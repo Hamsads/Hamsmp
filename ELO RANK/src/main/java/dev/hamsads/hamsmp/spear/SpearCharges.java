@@ -126,6 +126,8 @@ public final class SpearCharges implements Listener {
     private static final int MAX_CONTAINER_DEPTH = 4;
     // The item cooldown overlay only shows for the last 30 seconds before the next charge.
     private static final int OVERLAY_TICKS = 30 * 20;
+    // Changes smaller than this (half a second) do not resend the overlay.
+    private static final int OVERLAY_TOLERANCE = 10;
 
     private Map<Material, Rule> rules;
     private Set<String> excludedContainers;
@@ -134,8 +136,8 @@ public final class SpearCharges implements Listener {
     private final Map<UUID, Integer> heldSince = new HashMap<>();
     private final Map<UUID, Rule> heldRuleSeen = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
-    // Players whose spears currently show the item cooldown overlay.
-    private final Set<UUID> overlaid = new HashSet<>();
+    // Players whose spears show the item cooldown overlay, with the tick the overlay should end.
+    private final Map<UUID, Integer> overlayEnd = new HashMap<>();
     private final JavaPlugin plugin;
     private final Settings settings;
     private final NamespacedKey stateKey;
@@ -228,11 +230,11 @@ public final class SpearCharges implements Listener {
     public void stop() {
         if (task != null) task.cancel();
         Bukkit.getOnlinePlayers().forEach(this::unload);
-        for (UUID id : overlaid) {
+        for (UUID id : overlayEnd.keySet()) {
             Player player = Bukkit.getPlayer(id);
             if (player != null) clearOverlay(player);
         }
-        overlaid.clear();
+        overlayEnd.clear();
         attempts.clear();
     }
 
@@ -282,16 +284,23 @@ public final class SpearCharges implements Listener {
         return best;
     }
 
-    // Shows the item cooldown on every spear type until the next charge, like the shield. The overlay
-    // applies to matching items in the inventory whether or not a spear is held.
+    // Shows the item cooldown on every spear type for the last 30 seconds before the next charge, like the
+    // shield and mace. It is sent once, when the window starts, so the bar drains instead of resetting.
     private void updateOverlay(Player player, Pool pool) {
         UUID id = player.getUniqueId();
+        int now = Bukkit.getCurrentTick();
         int ticks = pool != null && pool.charges < pool.rule.capacity() ? pool.nextChargeTicks() : 0;
         if (ticks > OVERLAY_TICKS) ticks = 0;
-        if (ticks == 0 && !overlaid.contains(id)) return;
+        if (ticks == 0) {
+            if (overlayEnd.remove(id) != null) clearOverlay(player);
+            return;
+        }
+        int end = now + ticks;
+        Integer shown = overlayEnd.get(id);
+        // The timer only needs resending when it really changes, such as when another charge comes back.
+        if (shown != null && Math.abs(shown - end) <= OVERLAY_TOLERANCE) return;
         for (Material material : rules.keySet()) player.setCooldown(material, ticks);
-        if (ticks > 0) overlaid.add(id);
-        else overlaid.remove(id);
+        overlayEnd.put(id, end);
     }
 
     private void clearOverlay(Player player) {
