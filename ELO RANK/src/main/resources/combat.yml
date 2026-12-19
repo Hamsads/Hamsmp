@@ -9,3 +9,5 @@ combat:
   hit-feedback:
     # Shows the victim's remaining health to the player who hit them with an arrow or minecart.
     enabled: true
+    # Largest absorption amount, in hearts, shown as the second figure. 4 hearts matches a golden apple.
+    absorption-max-hearts: 4

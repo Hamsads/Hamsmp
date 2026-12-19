@@ -5,6 +5,7 @@ import dev.hamsads.hamsmp.mace.MaceRules;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.AbstractArrow;
@@ -19,6 +20,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 /** Limits minecart damage and tells the attacker how many hearts the victim has left. */
 public final class CombatTweaks implements Listener {
     private static final String FILE = "combat.yml";
+    // A heart symbol for the hit messages.
+    private static final String HEART = "\u2764";
     private final JavaPlugin plugin;
     private final Settings settings;
 
@@ -54,20 +57,27 @@ public final class CombatTweaks implements Listener {
         plugin.getServer().getScheduler().runTask(plugin, () -> sendHearts(attacker, victim));
     }
 
-    // Sends "<name> - x/y Hearts". Absorption counts towards the current hearts.
-    private static void sendHearts(Player attacker, Player victim) {
-        double health = Math.max(0, victim.getHealth() + victim.getAbsorptionAmount());
+    // Sends "<name> - x/y <red heart>" for health, then "a/b <yellow heart>" for absorption when present.
+    private void sendHearts(Player attacker, Player victim) {
+        double health = Math.max(0, victim.getHealth());
+        double absorption = Math.max(0, victim.getAbsorptionAmount());
         AttributeInstance maxAttribute = victim.getAttribute(Attribute.MAX_HEALTH);
         double max = maxAttribute == null ? 20 : maxAttribute.getValue();
-        NamedTextColor colour = health <= 6 ? NamedTextColor.RED : NamedTextColor.GREEN;
-        attacker.sendMessage(Component.text(victim.getName(), NamedTextColor.WHITE)
-                .append(Component.text(" - ", NamedTextColor.GRAY))
-                .append(Component.text(hearts(health) + "/" + hearts(max) + " Hearts", colour)));
+        Component line = Component.text(victim.getName(), NamedTextColor.WHITE, TextDecoration.BOLD)
+                .append(Component.text(" - ", NamedTextColor.DARK_GRAY))
+                .append(Component.text(hearts(health / 2) + "/" + hearts(max / 2) + " " + HEART,
+                        NamedTextColor.RED));
+        if (absorption > 0) {
+            double absorptionMax = Math.max(0, settings.get(FILE).getDouble("combat.hit-feedback.absorption-max-hearts", 4));
+            line = line.append(Component.text("  ", NamedTextColor.GRAY))
+                    .append(Component.text(hearts(absorption / 2) + "/" + hearts(absorptionMax) + " " + HEART,
+                            NamedTextColor.YELLOW));
+        }
+        attacker.sendMessage(line);
     }
 
-    // Health points to hearts: 2 HP per heart. Whole numbers show without a decimal.
-    static String hearts(double points) {
-        double value = points / 2;
+    // Whole numbers show without a decimal, and halves show as .5.
+    static String hearts(double value) {
         if (value == Math.rint(value)) return String.valueOf((long) value);
         return String.format(Locale.ROOT, "%.1f", value);
     }
