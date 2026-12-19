@@ -68,7 +68,7 @@ public final class CombatTweaks implements Listener {
                 .append(Component.text(hearts(health / 2) + "/" + hearts(max / 2) + " " + HEART,
                         NamedTextColor.RED));
         if (absorption > 0) {
-            double absorptionMax = Math.max(0, settings.get(FILE).getDouble("combat.hit-feedback.absorption-max-hearts", 4));
+            double absorptionMax = Math.max(0, settings.get(FILE).getDouble("combat.hit-feedback.absorption-max-hearts", 8));
             line = line.append(Component.text("  ", NamedTextColor.GRAY))
                     .append(Component.text(hearts(absorption / 2) + "/" + hearts(absorptionMax) + " " + HEART,
                             NamedTextColor.YELLOW));
