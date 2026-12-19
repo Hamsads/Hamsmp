@@ -62,14 +62,16 @@ public final class Hamsmp extends JavaPlugin {
         spears.start();
         alerts.start();
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
-            event.registrar().register(versionCommand().build(), "Show the Hamsmp plugin version");
+            event.registrar().register(versionCommand("version").build(), "Show the Hamsmp plugin version");
+            event.registrar().register(versionCommand("ver").build(), "Show the Hamsmp plugin version");
             event.registrar().register(adminCommand().build(), "Configure Hamsmp features");
             event.registrar().register(timerCommand().build(), "Turn your own cooldown timers on or off");
         });
     }
 
-    private LiteralArgumentBuilder<CommandSourceStack> versionCommand() {
-        return Commands.literal("version")
+    // Builds the same command under a given name, so /ver and /version behave identically.
+    private LiteralArgumentBuilder<CommandSourceStack> versionCommand(String label) {
+        return Commands.literal(label)
                 .executes(context -> {
                     // Plain /version keeps Paper's own Minecraft and server version output.
                     CommandSender sender = context.getSource().getSender();
