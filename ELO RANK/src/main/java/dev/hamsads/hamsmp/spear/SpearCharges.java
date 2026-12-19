@@ -131,8 +131,8 @@ public final class SpearCharges implements Listener {
     private final Map<UUID, Integer> heldSince = new HashMap<>();
     private final Map<UUID, Rule> heldRuleSeen = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
-    // The spear type whose item cooldown overlay is currently shown for each player.
-    private final Map<UUID, Material> overlaid = new HashMap<>();
+    // Players whose spears currently show the item cooldown overlay.
+    private final Set<UUID> overlaid = new HashSet<>();
     private final JavaPlugin plugin;
     private final Settings settings;
     private final NamespacedKey stateKey;
@@ -206,7 +206,7 @@ public final class SpearCharges implements Listener {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 Rule held = heldRule(player);
                 Pool pool = update(player, held, now);
-                updateOverlay(player, heldMaterial(player), pool);
+                updateOverlay(player, pool);
                 // A new spear type starts its own fade, including when switching straight from another spear.
                 if (held == null) {
                     heldSince.remove(player.getUniqueId());
@@ -230,10 +230,10 @@ public final class SpearCharges implements Listener {
     public void stop() {
         if (task != null) task.cancel();
         Bukkit.getOnlinePlayers().forEach(this::unload);
-        overlaid.forEach((id, material) -> {
+        for (UUID id : overlaid) {
             Player player = Bukkit.getPlayer(id);
-            if (player != null) player.setCooldown(material, 0);
-        });
+            if (player != null) clearOverlay(player);
+        }
         overlaid.clear();
         attempts.clear();
     }
@@ -286,27 +286,19 @@ public final class SpearCharges implements Listener {
         return best;
     }
 
-    // The spear type in the player's hands, or null when no lunge spear is held.
-    private Material heldMaterial(Player player) {
-        var inventory = player.getInventory();
-        if (ruleFor(inventory.getItemInMainHand()) != null) return inventory.getItemInMainHand().getType();
-        if (ruleFor(inventory.getItemInOffHand()) != null) return inventory.getItemInOffHand().getType();
-        return null;
+    // Shows the item cooldown on every spear type until the next charge, like the shield. The overlay
+    // applies to matching items in the inventory whether or not a spear is held.
+    private void updateOverlay(Player player, Pool pool) {
+        UUID id = player.getUniqueId();
+        int ticks = pool != null && pool.charges < pool.rule.capacity() ? pool.nextChargeTicks() : 0;
+        if (ticks == 0 && !overlaid.contains(id)) return;
+        for (Material material : rules.keySet()) player.setCooldown(material, ticks);
+        if (ticks > 0) overlaid.add(id);
+        else overlaid.remove(id);
     }
 
-    // Shows the item cooldown overlay on the held spear until its next charge, like the shield and mace.
-    private void updateOverlay(Player player, Material held, Pool pool) {
-        UUID id = player.getUniqueId();
-        Material previous = overlaid.get(id);
-        if (previous != null && previous != held) {
-            player.setCooldown(previous, 0);
-            overlaid.remove(id);
-        }
-        if (held == null || pool == null) return;
-        int ticks = pool.charges < pool.rule.capacity() ? pool.nextChargeTicks() : 0;
-        player.setCooldown(held, ticks);
-        if (ticks > 0) overlaid.put(id, held);
-        else overlaid.remove(id);
+    private void clearOverlay(Player player) {
+        for (Material material : rules.keySet()) player.setCooldown(material, 0);
     }
 
     private Rule heldRule(Player player) {
