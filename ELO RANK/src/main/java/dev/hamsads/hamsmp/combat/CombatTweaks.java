@@ -85,7 +85,8 @@ public final class CombatTweaks implements Listener {
     private Player attackerOf(EntityDamageByEntityEvent event) {
         Entity damager = event.getDamager();
         if (damager instanceof Player player) {
-            // Only mace smashes are reported. Normal hits and cancelled hits are not.
+            // Spear hits are always reported. Mace hits only when they are smashes.
+            if (holdingSpear(player)) return player;
             return MaceRules.holdingMace(player) && MaceRules.isSmash(player, settings) ? player : null;
         }
         if (damager instanceof AbstractArrow arrow && arrow.getShooter() instanceof Player shooter) return shooter;
@@ -97,6 +98,11 @@ public final class CombatTweaks implements Listener {
             }
         }
         return null;
+    }
+
+    // Matches every spear type, such as WOODEN_SPEAR and NETHERITE_SPEAR.
+    private static boolean holdingSpear(Player player) {
+        return player.getInventory().getItemInMainHand().getType().name().endsWith("_SPEAR");
     }
 
     // Matches MINECART, TNT_MINECART, HOPPER_MINECART and the other minecart types.
