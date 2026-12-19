@@ -1,0 +1,13 @@
+combat:
+  minecart:
+    # Multiplies minecart damage while the player is above the lethal threshold. 0.8 means 80 percent.
+    multiplier: 0.8
+    # Above the lethal threshold, minecarts cannot leave the player below this health (4.0 is two hearts).
+    min-health: 4.0
+    # At or below this health, minecarts deal full damage and can kill the player.
+    lethal-at-health: 8.0
+  hit-feedback:
+    # Shows the victim's remaining health to the player who hit them with an arrow or minecart.
+    enabled: true
+    # Largest absorption amount, in hearts, shown as the second figure. 8 hearts is the most obtainable in vanilla (enchanted golden apples).
+    absorption-max-hearts: 8

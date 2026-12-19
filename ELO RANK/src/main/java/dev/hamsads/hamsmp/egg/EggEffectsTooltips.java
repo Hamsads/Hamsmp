@@ -1,4 +1,4 @@
-package dev.hamsads.hamsmp;
+package dev.hamsads.hamsmp.egg;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.ItemLore;
