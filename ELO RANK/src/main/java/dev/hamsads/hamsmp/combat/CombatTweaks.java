@@ -59,6 +59,8 @@ public final class CombatTweaks implements Listener {
 
     // Sends "<name> - x/y <red heart>" for health, then "a/b <yellow heart>" for absorption when present.
     private void sendHearts(Player attacker, Player victim) {
+        // No message when the hit killed them.
+        if (victim.isDead() || victim.getHealth() <= 0) return;
         double health = Math.max(0, victim.getHealth());
         double absorption = Math.max(0, victim.getAbsorptionAmount());
         AttributeInstance maxAttribute = victim.getAttribute(Attribute.MAX_HEALTH);
