@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp.mace;
 
+import dev.hamsads.hamsmp.alerts.RechargeAlerts;
 import dev.hamsads.hamsmp.config.Settings;
 import java.util.HashMap;
 import java.util.List;
@@ -10,7 +11,6 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Item;
@@ -34,15 +34,17 @@ public final class MaceRules implements Listener {
     private final JavaPlugin plugin;
     private final Settings settings;
     private final NamespacedKey timerKey;
+    private final RechargeAlerts alerts;
     // Cooldowns are held in memory, so restarts clear them.
     private final Map<UUID, Cooldown> cooldowns = new HashMap<>();
 
     /** readyAt is the tick the mace is ready; display refreshes the action bar; ready plays the ding. */
     private record Cooldown(int readyAt, BukkitTask display, BukkitTask ready) {}
 
-    public MaceRules(JavaPlugin plugin, Settings settings) {
+    public MaceRules(JavaPlugin plugin, Settings settings, RechargeAlerts alerts) {
         this.plugin = plugin;
         this.settings = settings;
+        this.alerts = alerts;
         timerKey = new NamespacedKey(plugin, "mace_timer");
     }
 
@@ -109,7 +111,7 @@ public final class MaceRules implements Listener {
             clear(id);
             return;
         }
-        if (holdingMace(player) && timerOn(player)) {
+        if (holdingMace(player) && timerOn(player) && !alerts.busy(player)) {
             player.sendActionBar(Component.text(format(cooldown.readyAt() - Bukkit.getCurrentTick()), NamedTextColor.RED));
         }
     }
@@ -117,7 +119,7 @@ public final class MaceRules implements Listener {
     private void finish(UUID id) {
         clear(id);
         Player player = Bukkit.getPlayer(id);
-        if (player != null && player.isOnline()) ding(player);
+        if (player != null && player.isOnline()) alerts.announce(player, "Mace Recharged");
     }
 
     // Removes the cooldown, its tasks and the item overlay. Used when the cooldown ends or is reset.
@@ -131,11 +133,10 @@ public final class MaceRules implements Listener {
         if (player != null) player.setCooldown(Material.MACE, 0);
     }
 
-    /** Admin reset: clears the cooldown straight away and rings the ding if one was running. */
+    /** Admin reset: clears the cooldown straight away and shows "Mace Recharged" with the ding. */
     public void resetCooldown(Player player) {
-        boolean active = cooldowns.containsKey(player.getUniqueId());
         clear(player.getUniqueId());
-        if (active) ding(player);
+        alerts.announce(player, "Mace Recharged");
     }
 
     /** Whether the player wants the mace countdown on the action bar. Off by default. */
@@ -146,10 +147,6 @@ public final class MaceRules implements Listener {
 
     public void setTimer(Player player, boolean on) {
         player.getPersistentDataContainer().set(timerKey, PersistentDataType.BOOLEAN, on);
-    }
-
-    private static void ding(Player player) {
-        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
     }
 
     /** Formats ticks as "Xm Ys", rounding seconds up. */

@@ -4,6 +4,7 @@ import dev.hamsads.hamsmp.config.Settings;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import dev.hamsads.hamsmp.alerts.RechargeAlerts;
 import dev.hamsads.hamsmp.combat.CombatTweaks;
 import dev.hamsads.hamsmp.egg.EggEffects;
 import dev.hamsads.hamsmp.egg.EggProtection;
@@ -35,6 +36,7 @@ public final class Hamsmp extends JavaPlugin {
     private EggEffects effects;
     private CombatTweaks combat;
     private MaceRules mace;
+    private RechargeAlerts alerts;
 
     @Override
     public void onEnable() {
@@ -45,18 +47,20 @@ public final class Hamsmp extends JavaPlugin {
         settings.get("shield.yml");
         settings.get("combat.yml");
         settings.get("mace.yml");
-        spears = new SpearCharges(this, settings);
+        alerts = new RechargeAlerts(this);
+        spears = new SpearCharges(this, settings, alerts);
         stuns = new ShieldStuns(this, settings);
         egg = new EggProtection(this, settings);
         effects = new EggEffects(this, egg, settings);
         combat = new CombatTweaks(this, settings);
-        mace = new MaceRules(this, settings);
+        mace = new MaceRules(this, settings, alerts);
         for (Listener listener : List.of(stuns, spears, egg, effects, combat, mace)) {
             getServer().getPluginManager().registerEvents(listener, this);
         }
         egg.start();
         effects.start();
         spears.start();
+        alerts.start();
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             event.registrar().register(versionCommand().build(), "Show the Hamsmp plugin version");
             event.registrar().register(adminCommand().build(), "Configure Hamsmp features");
@@ -281,6 +285,7 @@ public final class Hamsmp extends JavaPlugin {
         if (effects != null) effects.stop();
         if (egg != null) egg.stop();
         if (spears != null) spears.stop();
+        if (alerts != null) alerts.stop();
         if (stuns != null) stuns.stop();
     }
 }

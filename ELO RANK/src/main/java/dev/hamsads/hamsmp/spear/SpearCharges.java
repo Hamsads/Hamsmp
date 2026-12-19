@@ -1,5 +1,6 @@
 package dev.hamsads.hamsmp.spear;
 
+import dev.hamsads.hamsmp.alerts.RechargeAlerts;
 import dev.hamsads.hamsmp.config.Settings;
 import io.papermc.paper.event.entity.EntityLungeEvent;
 import java.util.ArrayDeque;
@@ -127,7 +128,7 @@ public final class SpearCharges implements Listener {
     private Map<Material, Rule> rules;
     private Set<String> excludedContainers;
     private final Map<UUID, Pool> pools = new HashMap<>();
-    private final Map<UUID, Integer> rechargedUntil = new HashMap<>();
+    private final RechargeAlerts alerts;
     private final Map<UUID, Integer> heldSince = new HashMap<>();
     private final Map<UUID, Rule> heldRuleSeen = new HashMap<>();
     private final Map<EntityLungeEvent, Rule> attempts = new IdentityHashMap<>();
@@ -139,9 +140,10 @@ public final class SpearCharges implements Listener {
     private final NamespacedKey timerKey;
     private BukkitTask task;
 
-    public SpearCharges(JavaPlugin plugin, Settings settings) {
+    public SpearCharges(JavaPlugin plugin, Settings settings, RechargeAlerts alerts) {
         this.plugin = plugin;
         this.settings = settings;
+        this.alerts = alerts;
         stateKey = new NamespacedKey(plugin, "player_spear_pool");
         timerKey = new NamespacedKey(plugin, "spear_timer");
         rules = readRules();
@@ -215,14 +217,8 @@ public final class SpearCharges implements Listener {
                     heldRuleSeen.put(player.getUniqueId(), held);
                     heldSince.put(player.getUniqueId(), now);
                 }
-                Integer until = rechargedUntil.get(player.getUniqueId());
-                if (until != null && now < until) {
-                    if (held != null) player.sendActionBar(Component.text("Spear Recharged", NamedTextColor.GREEN));
-                } else {
-                    rechargedUntil.remove(player.getUniqueId());
-                    // When no spear is held, the last action bar message is left to fade out on its own.
-                    if (held != null) display(player, pool, now);
-                }
+                // Recharged messages from the shared alerts take the action bar while they show.
+                if (held != null && !alerts.busy(player)) display(player, pool, now);
             }
         }, 1, 5);
     }
@@ -252,9 +248,7 @@ public final class SpearCharges implements Listener {
     public void reset(Player player) {
         pools.remove(player.getUniqueId());
         player.getPersistentDataContainer().remove(stateKey);
-        rechargedUntil.put(player.getUniqueId(), Bukkit.getCurrentTick() + 60);
-        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
-        player.sendActionBar(Component.text("Spear Recharged", NamedTextColor.GREEN));
+        alerts.announce(player, "Spear Recharged");
     }
 
     private Rule ruleFor(ItemStack item) {
@@ -337,9 +331,7 @@ public final class SpearCharges implements Listener {
         }
         boolean counting = pool.nextChargeTicks() > 0 && now != pool.lastTick;
         int restored = pool.advance(now);
-        for (int i = 0; i < restored; i++) {
-            player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.5f);
-        }
+        if (restored > 0) alerts.ding(player);
         boolean changedTier = held != null && !held.equals(pool.rule);
         if (changedTier) pool.equip(held, longestInterval(player, held));
         if (counting || changedTier) save(player, pool);
@@ -387,7 +379,7 @@ public final class SpearCharges implements Listener {
         if (rule == null) return;
         Player player = (Player) event.getEntity();
         // A lunge replaces the "Spear Recharged" message with the charge display.
-        rechargedUntil.remove(player.getUniqueId());
+        alerts.clear(player, "Spear Recharged");
         Pool pool = update(player, rule, Bukkit.getCurrentTick());
         if (pool.charges == 0) {
             event.setCancelled(true);
