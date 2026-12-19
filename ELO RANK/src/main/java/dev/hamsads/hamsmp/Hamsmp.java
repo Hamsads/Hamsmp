@@ -94,6 +94,7 @@ public final class Hamsmp extends JavaPlugin {
     }
 
     private int sendVersion(CommandSender sender) {
+        sender.sendMessage(Component.empty());
         sender.sendMessage(Component.text("Hamsmp ", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD)
                 .append(Component.text("v" + getPluginMeta().getVersion(), NamedTextColor.GREEN)));
         sender.sendMessage(Component.text("Author(s): ", NamedTextColor.DARK_PURPLE)
@@ -103,6 +104,7 @@ public final class Hamsmp extends JavaPlugin {
                         .clickEvent(ClickEvent.openUrl(DISCORD))));
         sender.sendMessage(Component.empty());
         sender.sendMessage(Component.text("Welcome to the official Hamsmp Plugin!", NamedTextColor.GRAY));
+        sender.sendMessage(Component.empty());
         return Command.SINGLE_SUCCESS;
     }
 
