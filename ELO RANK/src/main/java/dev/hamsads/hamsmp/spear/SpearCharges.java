@@ -124,6 +124,8 @@ public final class SpearCharges implements Listener {
     }
 
     private static final int MAX_CONTAINER_DEPTH = 4;
+    // The item cooldown overlay only shows for the last 30 seconds before the next charge.
+    private static final int OVERLAY_TICKS = 30 * 20;
 
     private Map<Material, Rule> rules;
     private Set<String> excludedContainers;
@@ -285,6 +287,7 @@ public final class SpearCharges implements Listener {
     private void updateOverlay(Player player, Pool pool) {
         UUID id = player.getUniqueId();
         int ticks = pool != null && pool.charges < pool.rule.capacity() ? pool.nextChargeTicks() : 0;
+        if (ticks > OVERLAY_TICKS) ticks = 0;
         if (ticks == 0 && !overlaid.contains(id)) return;
         for (Material material : rules.keySet()) player.setCooldown(material, ticks);
         if (ticks > 0) overlaid.add(id);
