@@ -1,0 +1,3 @@
+elo:
+  # Elo given for each advancement a player completes. Recipe unlocks and the tab roots give nothing.
+  per-advancement: 20

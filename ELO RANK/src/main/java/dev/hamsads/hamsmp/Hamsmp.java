@@ -2,11 +2,15 @@ package dev.hamsads.hamsmp;
 
 import dev.hamsads.hamsmp.config.Settings;
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.hamsads.hamsmp.alerts.RechargeAlerts;
 import dev.hamsads.hamsmp.combat.CombatTweaks;
 import dev.hamsads.hamsmp.egg.EggEffects;
+import dev.hamsads.hamsmp.elo.AdvancementElo;
+import dev.hamsads.hamsmp.elo.EloStore;
 import dev.hamsads.hamsmp.egg.EggProtection;
 import dev.hamsads.hamsmp.mace.MaceRules;
 import dev.hamsads.hamsmp.shield.ShieldStuns;
@@ -20,6 +24,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
@@ -37,6 +42,8 @@ public final class Hamsmp extends JavaPlugin {
     private CombatTweaks combat;
     private MaceRules mace;
     private RechargeAlerts alerts;
+    private EloStore elo;
+    private AdvancementElo advancementElo;
 
     @Override
     public void onEnable() {
@@ -47,6 +54,7 @@ public final class Hamsmp extends JavaPlugin {
         settings.get("shield.yml");
         settings.get("combat.yml");
         settings.get("mace.yml");
+        settings.get("elo.yml");
         alerts = new RechargeAlerts(this);
         spears = new SpearCharges(this, settings, alerts);
         stuns = new ShieldStuns(this, settings);
@@ -54,7 +62,9 @@ public final class Hamsmp extends JavaPlugin {
         effects = new EggEffects(this, egg, settings);
         combat = new CombatTweaks(this, settings);
         mace = new MaceRules(this, settings, alerts);
-        for (Listener listener : List.of(stuns, spears, egg, effects, combat, mace)) {
+        elo = new EloStore(this);
+        advancementElo = new AdvancementElo(settings, elo);
+        for (Listener listener : List.of(stuns, spears, egg, effects, combat, mace, advancementElo)) {
             getServer().getPluginManager().registerEvents(listener, this);
         }
         egg.start();
@@ -221,13 +231,63 @@ public final class Hamsmp extends JavaPlugin {
                             return Command.SINGLE_SUCCESS;
                         }))));
 
+        var eloCommand = Commands.literal("elo");
+        eloCommand.then(Commands.literal("check").then(playerArgument().executes(context -> {
+            OfflinePlayer target = findPlayer(context);
+            if (target == null) return 0;
+            context.getSource().getSender().sendMessage(Component.text(
+                    target.getName() + " has " + elo.elo(target.getUniqueId()) + " elo.", NamedTextColor.GREEN));
+            return Command.SINGLE_SUCCESS;
+        })));
+        eloCommand.then(Commands.literal("adjust").then(playerArgument()
+                .then(Commands.argument("amount", IntegerArgumentType.integer()).executes(context -> {
+                    OfflinePlayer target = findPlayer(context);
+                    if (target == null) return 0;
+                    int amount = IntegerArgumentType.getInteger(context, "amount");
+                    int now = elo.adjust(target.getUniqueId(), amount);
+                    context.getSource().getSender().sendMessage(Component.text("Adjusted " + target.getName()
+                            + "'s elo by " + amount + ". They now have " + now + " elo.", NamedTextColor.GREEN));
+                    return Command.SINGLE_SUCCESS;
+                }))));
+        eloCommand.then(Commands.literal("set").then(playerArgument()
+                .then(Commands.argument("amount", IntegerArgumentType.integer(0)).executes(context -> {
+                    OfflinePlayer target = findPlayer(context);
+                    if (target == null) return 0;
+                    int now = elo.set(target.getUniqueId(), IntegerArgumentType.getInteger(context, "amount"));
+                    context.getSource().getSender().sendMessage(Component.text(
+                            "Set " + target.getName() + "'s elo to " + now + ".", NamedTextColor.GREEN));
+                    return Command.SINGLE_SUCCESS;
+                }))));
+
         return Commands.literal("hamsmp")
                 .requires(source -> source.getSender().hasPermission("hamsmp.admin"))
+                .then(eloCommand)
                 .then(eggCommand)
                 .then(lungeCommand)
                 .then(shieldCommand)
                 .then(maceCommand)
                 .then(reloadCommand);
+    }
+
+    // A player name argument that suggests online players.
+    private com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> playerArgument() {
+        return Commands.argument("player", StringArgumentType.word())
+                .suggests((context, builder) -> {
+                    for (Player player : Bukkit.getOnlinePlayers()) builder.suggest(player.getName());
+                    return builder.buildFuture();
+                });
+    }
+
+    // Finds an online player, or one who has joined before. Sends an error and returns null otherwise.
+    private OfflinePlayer findPlayer(CommandContext<CommandSourceStack> context) {
+        String name = StringArgumentType.getString(context, "player");
+        OfflinePlayer target = Bukkit.getPlayerExact(name);
+        if (target == null) target = Bukkit.getOfflinePlayerIfCached(name);
+        if (target == null) {
+            context.getSource().getSender().sendMessage(
+                    Component.text("No player called " + name + " has joined this server.", NamedTextColor.RED));
+        }
+        return target;
     }
 
     // Players turn their own action bar timers on or off. This command needs no admin permission.

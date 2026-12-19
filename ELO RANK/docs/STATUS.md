@@ -81,7 +81,15 @@ Most of the mace, minecart, hit message, spear overlay, timer and alert changes 
 - The signed egg is portable and can be placed. A placed egg can't be mined and drops as the signed item if its support is removed.
 - A creative duplication bug was fixed but not confirmed. Multiple falling eggs are untested.
 
-## Next: EloRank
+## EloRank (in progress)
+
+- Elo is stored per player in `plugins/Hamsmp/players/<uuid>.yml`. It starts at 0 and never goes below 0.
+- Every advancement gives `elo.per-advancement` (20) once, including ones granted by command.
+  Recipe unlocks and the tab roots give nothing.
+- `/hamsmp elo check <player>`, `/hamsmp elo adjust <player> <amount>`, `/hamsmp elo set <player> <amount>`.
+- Planned next: Easy track menu item and tree menu, Nether lock, `/tasks` special tasks, overhead elo label.
+
+## Next: EloRank (old notes)
 
 EloRank was a separate Gradle plugin. Its features are being ported into Hamsmp one at a time.
 Nothing from it has been merged yet.
