@@ -13,3 +13,9 @@ spears:
   # Bundles and shulker boxes are checked. Ender chest storage is never checked, because it is not part of the inventory.
   # Matches a whole material name, or any name ending in it.
   excluded-containers: [ENDER_CHEST]
+  # The cooldown overlay on the spear item, which drains like the mace cooldown.
+  overlay:
+    # Turns the overlay on or off.
+    enabled: true
+    # How many seconds before the next charge the overlay starts. Use -1 to show it for the whole cooldown.
+    seconds: 30

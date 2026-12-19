@@ -124,8 +124,10 @@ public final class SpearCharges implements Listener {
     }
 
     private static final int MAX_CONTAINER_DEPTH = 4;
-    // The item cooldown overlay only shows for the last 30 seconds before the next charge.
-    private static final int OVERLAY_TICKS = 30 * 20;
+    // Overlay settings from spears.yml. overlayTicks is the largest number of ticks before a charge at which
+    // the overlay shows. Integer.MAX_VALUE means the whole cooldown.
+    private boolean overlayEnabled = true;
+    private int overlayTicks = 30 * 20;
     // Changes smaller than this (half a second) do not resend the overlay.
     private static final int OVERLAY_TOLERANCE = 10;
 
@@ -150,14 +152,27 @@ public final class SpearCharges implements Listener {
         this.alerts = alerts;
         stateKey = new NamespacedKey(plugin, "player_spear_pool");
         timerKey = new NamespacedKey(plugin, "spear_timer");
+        readOverlay();
         rules = readRules();
         excludedContainers = readExcludedContainers();
     }
 
     // Keeps the current settings if the config is invalid.
     public void reload() {
+        readOverlay();
         rules = readRules();
         excludedContainers = readExcludedContainers();
+    }
+
+    private void readOverlay() {
+        var config = settings.get("spears.yml");
+        boolean enabled = config.getBoolean("spears.overlay.enabled", true);
+        int seconds = config.getInt("spears.overlay.seconds", 30);
+        if (seconds != -1 && (seconds <= 0 || seconds > Integer.MAX_VALUE / 20)) {
+            throw new IllegalArgumentException("Invalid spears.overlay.seconds in spears.yml, use -1 or a positive number");
+        }
+        overlayEnabled = enabled;
+        overlayTicks = seconds == -1 ? Integer.MAX_VALUE : seconds * 20;
     }
 
     private Map<Material, Rule> readRules() {
@@ -290,7 +305,7 @@ public final class SpearCharges implements Listener {
         UUID id = player.getUniqueId();
         int now = Bukkit.getCurrentTick();
         int ticks = pool != null && pool.charges < pool.rule.capacity() ? pool.nextChargeTicks() : 0;
-        if (ticks > OVERLAY_TICKS) ticks = 0;
+        if (!overlayEnabled || ticks > overlayTicks) ticks = 0;
         if (ticks == 0) {
             if (overlayEnd.remove(id) != null) clearOverlay(player);
             return;
